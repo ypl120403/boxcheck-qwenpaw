@@ -109,9 +109,12 @@ def _parse_boxes(rows, fmt, images, path, score):
 def _overlap(a,b):
     x1,y1,x2,y2=a.xyxy
     u1,v1,u2,v2=b.xyxy
-    overlap=min(x2,u2)-max(x1,u1)
-    height=min(y2,v2)-max(y1,v1)
-    if overlap <= 0 or height <= 0:
+    # Normalized coordinates are finite. A separated x-axis needs no y work.
+    overlap=(x2 if x2 <= u2 else u2)-(x1 if x1 >= u1 else u1)
+    if overlap <= 0:
+        return 0.
+    height=(y2 if y2 <= v2 else v2)-(y1 if y1 >= v1 else v1)
+    if height <= 0:
         return 0.
     intersection=overlap*height
     if intersection <= 0.:
