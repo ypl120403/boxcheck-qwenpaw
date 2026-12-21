@@ -18,7 +18,7 @@ REASONS = {
     "assignment_conflict": "存在满足阈值的同类候选标注，但该预测未获匹配",
     "wrong_class_matched": "与标注匹配，但类别不同",
     "wrong_class_overlap": "与异类标注重叠，且达到阈值",
-    "background": "与任何标注都没有正面积重叠",
+    "background": "按当前审计精度未记录到非零重叠；极小的正重叠可能被舍入为零",
     "true_positive": "和同类标注成功匹配",
 }
 
