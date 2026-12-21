@@ -86,3 +86,9 @@ python -X utf8 boxcheck_evidence.py examples/demo.json examples/preview/evidence
 这不是 QwenPaw 的原生按钮，也没有让任意自然语言自动调用工具；原有聊天验收器仍单独核对对话。
 证据组织参考 [FiftyOne 按图及对象保存匹配 ID 与 IoU 的文档](https://docs.voxel51.com/user_guide/evaluation/detections.html)；没有引入其代码或依赖。
 
+
+## 直接导入原生 COCO 框文件（预览）
+
+[查看 COCO 标注和检测结果的离线导入说明](README-COCO-IMPORT.md)。输入通过校验后即可
+输出审计 JSON，并可生成已有的坐标复核报告；不需要人工拼成 BoxCheck JSON。纯本地，
+不读取图片，不修改 QwenPaw 宿主，不等同 COCO 官方 AP/mAP。
