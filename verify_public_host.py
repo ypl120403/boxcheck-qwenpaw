@@ -49,7 +49,9 @@ def _load_without_duplicates(text, phase):
                 raise RuntimeError(f"{phase}: duplicate JSON field")
             obj[key]=value
         return obj
-    return json.loads(text,object_pairs_hook=unique_object)
+    def reject_constant(_token):
+        raise RuntimeError(f"{phase}: nonstandard numeric JSON constant")
+    return json.loads(text,object_pairs_hook=unique_object,parse_constant=reject_constant)
 
 
 async def verify(payload_path, plugin_path):
