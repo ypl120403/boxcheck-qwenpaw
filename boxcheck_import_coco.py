@@ -176,8 +176,9 @@ def _read(path, remaining, source):
         raise CocoImportError("CANNOT_READ_JSON", f"could not read explicitly selected JSON ({source}): {exc}") from exc
 
 
-def _format(data):
-    return (json.dumps(data,ensure_ascii=False,allow_nan=False,indent=2)+"\n").encode("utf-8")
+def _format(data, *, compact=False):
+    layout = {"separators": (",",":")} if compact else {"indent": 2}
+    return (json.dumps(data,ensure_ascii=False,allow_nan=False,**layout)+"\n").encode("utf-8")
 
 
 def main(argv=None):
@@ -188,7 +189,11 @@ def main(argv=None):
     parser.add_argument("--iou-threshold",type=float,default=.5)
     parser.add_argument("--confidence-threshold",type=float,default=.25)
     parser.add_argument("--payload-out",help="optional new file for validated BoxCheck JSON (never overwrites)")
+    parser.add_argument("--write-compact-payload",action="store_true",
+                        help="write compact UTF-8 JSON (requires --payload-out)")
     args = parser.parse_args(argv)
+    if args.write_compact_payload and not args.payload_out:
+        parser.error("--write-compact-payload requires --payload-out")
     try:
         names=[name for name,_ in args.result]
         if not 1 <= len(names) <= MAX_RUNS or len(set(names)) != len(names):
@@ -201,7 +206,7 @@ def main(argv=None):
         if args.payload_out:
             try:
                 with open_new_payload(args.payload_out, binary=True) as f:
-                    f.write(_format(x))
+                    f.write(_format(x,compact=args.write_compact_payload))
             except OSError as exc:
                 raise CocoImportError("CANNOT_WRITE_PAYLOAD", f"could not create new output file: {describe_payload_output_error(exc)}") from exc
     except CocoImportError as err:

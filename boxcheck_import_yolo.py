@@ -307,7 +307,11 @@ def main(argv=None):
     parser.add_argument("--conf", "--confidence", "--confidence-threshold", type=float, default=DEFAULT_CONF)
     parser.add_argument("--payload-out", type=Path, help="optional new/unused path for normalized JSON")
     parser.add_argument("--strict-edges", action="store_true", help="reject even six-digit export edge spill")
+    parser.add_argument("--write-compact-payload", action="store_true",
+                        help="write compact UTF-8 JSON (requires --payload-out)")
     args = parser.parse_args(argv)
+    if args.write_compact_payload and args.payload_out is None:
+        parser.error("--write-compact-payload requires --payload-out")
     repairs = []
     try:
         payload = build_payload(args.manifest, args.gt, args.result, iou_threshold=args.iou,
@@ -317,7 +321,10 @@ def main(argv=None):
         if args.payload_out:
             try:
                 with open_new_payload(args.payload_out) as dst:
-                    json.dump(payload, dst, ensure_ascii=True, indent=2)
+                    if args.write_compact_payload:
+                        json.dump(payload, dst, ensure_ascii=False, separators=(",",":"))
+                    else:
+                        json.dump(payload, dst, ensure_ascii=True, indent=2)
                     dst.write("\n")
             except OSError as exc:
                 raise YoloImportError(describe_payload_output_error(exc)) from exc
