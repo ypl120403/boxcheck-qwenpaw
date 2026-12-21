@@ -61,6 +61,17 @@ def _sample_starved_frame(image_id,gt,preds,diagnostics,floor,limit):
  return kept,[eligible[pred_id]],fp is None and matched is None,diagnostic_reference
 
 
+def _svg_sensitive_axis(start,span,extent,short_start,short_span):
+ lo,hi=max(0.,start),min(extent,start+span)
+ if hi>lo:
+  rounded=float(short_start)
+  short_lo,short_hi=max(0.,rounded),min(extent,rounded+float(short_span))
+  tolerance=(hi-lo)/8
+  if short_hi<=short_lo or abs(short_lo-lo)>tolerance or abs(short_hi-hi)>tolerance:
+   return repr(start),repr(span)
+ return short_start,short_span
+
+
 def _graphic(im,gt,preds,gfmt,pfmt,states,gs,floor,diagnostics=None):
  w,ht=im["width"],im["height"]
  label=f'{im["id"]} · {w} × {ht}'
@@ -83,7 +94,14 @@ def _graphic(im,gt,preds,gfmt,pfmt,states,gs,floor,diagnostics=None):
    col=("#72b8ff" if state=="匹配正确" else "#b3a2ce" if state=="未列出" else "#ffbb72") if pred else "#77f4ce"
    tag=f'{"预测" if pred else "标注"} {item["id"]} · {item["label"]} · {state}'
    dash=' stroke-dasharray="5 4"' if pred else ''
-   elems.append('<rect fill="none" vector-effect="non-scaling-stroke" stroke-width="2.2" stroke="'+col+'"'+dash+' x="'+n(x)+'" y="'+n(y)+'" width="'+n(bw)+'" height="'+n(bh)+'"><title>'+h(tag)+'</title></rect>');shown+=1
+   sx,sy,sw,sh=n(x),n(y),n(bw),n(bh)
+   # For an unclipped normal axis with start < 10^5 spans, .8g
+   # rounding moves an endpoint by much less than one eighth of its span.
+   if not (bw>=1e-100 and 0<=x<bw*1e5 and x+bw<=w):
+    sx,sw=_svg_sensitive_axis(x,bw,w,sx,sw)
+   if not (bh>=1e-100 and 0<=y<bh*1e5 and y+bh<=ht):
+    sy,sh=_svg_sensitive_axis(y,bh,ht,sy,sh)
+   elems.append('<rect fill="none" vector-effect="non-scaling-stroke" stroke-width="2.2" stroke="'+col+'"'+dash+' x="'+sx+'" y="'+sy+'" width="'+sw+'" height="'+sh+'"><title>'+h(tag)+'</title></rect>');shown+=1
  elems.append('</svg>')
  if sampled:
   note='本图框较多，部分显示（最多 '+str(limit)+' 个）；请查原始数据。'
