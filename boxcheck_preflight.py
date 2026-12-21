@@ -5,9 +5,11 @@ from html import escape
 import json
 import os
 from pathlib import Path
+import stat
 import sys
+import tempfile
 
-from boxcheck_card import CASE_LIMIT, CaseError, page, prepare_case, write_atomic
+from boxcheck_card import CASE_LIMIT, CaseError, page, prepare_case
 
 
 def issue(code,title,detail,level="error"):
@@ -108,6 +110,29 @@ def _has_same_file_identity(source, output):
         return False
 
 
+def _write_preflight_report(path, text):
+    staged=identity=None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent,mode="w",encoding="utf-8",
+                                         newline="\n",delete=False) as f:
+            staged=Path(f.name)
+            try:
+                identity=os.fstat(f.fileno())
+            except OSError:
+                pass  # Failure cleanup is optional when identity cannot be proved.
+            f.write(text)
+        os.replace(staged,path)
+        staged=None
+    finally:
+        if staged is not None and identity is not None and identity.st_ino and stat.S_ISREG(identity.st_mode):
+            try:
+                current=staged.lstat()
+                if stat.S_ISREG(current.st_mode) and os.path.samestat(identity,current):
+                    staged.unlink()
+            except OSError:
+                pass  # Best effort: cleanup must not hide the original error.
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--case",type=Path,required=True,help="a UTF-8 BoxCheck input JSON")
@@ -119,7 +144,7 @@ def main():
     report=inspect_case(a.case)
     try:
         a.out.parent.mkdir(parents=True,exist_ok=True)
-        write_atomic(a.out,render_check(report))
+        _write_preflight_report(a.out,render_check(report))
     except OSError as e:
         print(f"OUTPUT_ERROR: {e}",file=sys.stderr)
         return 1
