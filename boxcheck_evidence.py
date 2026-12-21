@@ -169,28 +169,49 @@ th{background:#e9f3fa}code{overflow-wrap:anywhere}p{line-height:1.5}</style>
             +cell(result["case_sha256"])+"</code></p></main></html>")
 
 
+class _JsonReadIssue(ValueError):
+    """A fixed diagnostic safe to show without echoing source content."""
+
+
 def _pairs(pairs):
     result = {}
     for k, v in pairs:
         if k in result:
-            raise ValueError("JSON 含重复字段")
+            raise _JsonReadIssue("JSON 含重复字段")
         result[k] = v
     return result
 
 
 def _bad_constant(_):
-    raise ValueError("JSON 不能含 NaN 或 Infinity")
+    raise _JsonReadIssue("JSON 不能含 NaN 或 Infinity")
 
 
-def read_json(path, limit):
+def read_json(path, limit, *, role="指定 JSON"):
     try:
         with Path(path).open("rb") as f:
             data = f.read(limit+1)
         if len(data) > limit:
-            raise ValueError("文件超过大小上限")
+            raise _JsonReadIssue("文件超过大小上限")
         return json.loads(data.decode("utf-8-sig"), object_pairs_hook=_pairs, parse_constant=_bad_constant)
-    except (OSError, ValueError, RecursionError) as exc:
-        raise EvidenceError("CANNOT_READ_JSON", f"无法读取指定 JSON：{exc}") from exc
+    except FileNotFoundError:
+        detail = "找不到文件"
+    except IsADirectoryError:
+        detail = "需要文件，不是目录"
+    except PermissionError:
+        detail = "没有读取权限"
+    except OSError:
+        detail = "无法读取文件"
+    except json.JSONDecodeError as exc:
+        detail = f"JSON 格式错误（第 {exc.lineno} 行，第 {exc.colno} 列）"
+    except UnicodeError:
+        detail = "需要 UTF-8 编码"
+    except _JsonReadIssue as exc:
+        detail = str(exc)
+    except RecursionError:
+        detail = "JSON 嵌套过深"
+    except ValueError:
+        detail = "JSON 含无法读取的值"
+    raise EvidenceError("CANNOT_READ_JSON", f"无法读取{role}：{detail}")
 
 
 def main(argv=None):
@@ -200,7 +221,8 @@ def main(argv=None):
     ap.add_argument("--format", choices=("json","html"), default="json")
     args = ap.parse_args(argv)
     try:
-        result = resolve(read_json(args.case, CASE_BYTES),read_json(args.request, REQUEST_BYTES))
+        result = resolve(read_json(args.case, CASE_BYTES, role="案例 JSON"),
+                         read_json(args.request, REQUEST_BYTES, role="请求 JSON"))
     except EvidenceError as err:
         sys.stderr.buffer.write((f"{err.code}: {err}\n").encode("utf-8", "backslashreplace"))
         return 2
