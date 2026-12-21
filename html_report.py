@@ -32,11 +32,45 @@ def _box(entry,fmt,width,height):
  if fmt=='coco_xywh':return a,b,c,d
  if fmt=='yolo_cxcywh':return (a-c/2)*width,(b-d/2)*height,c*width,d*height
  return None
-def _graphic(im,gt,preds,gfmt,pfmt,states,gs,floor):
+def _sample_starved_frame(image_id,gt,preds,diagnostics,floor,limit):
+ eligible={p["id"]:p for p in preds if float(p.get("score",1))>=floor}
+ truth_by_id={g["id"]:g for g in gt}
+ def order(pred_id):
+  return (-float(eligible[pred_id].get("score",1)),pred_id)
+ def observed(record):
+  return record.get("image_id")==image_id and record.get("prediction_id") in eligible
+ fp=min((r for r in diagnostics.get("false_positives",()) if observed(r)),
+        key=lambda r:(r.get("ground_truth_id") not in truth_by_id,*order(r["prediction_id"])),default=None)
+ matches={r["prediction_id"]:r for r in diagnostics.get("matches",())
+          if observed(r) and r.get("ground_truth_id") in truth_by_id and type(r.get("correct_class")) is bool}
+ reference=None
+ if fp is not None:
+  pred_id=fp["prediction_id"]
+  reference=truth_by_id.get(fp.get("ground_truth_id"))
+ else:
+  tp=min((pid for pid,r in matches.items() if r["correct_class"] is True),key=order,default=None)
+  pred_id=min(eligible,key=order) if tp is None else tp
+ matched=matches.get(pred_id)
+ diagnostic_reference=(fp is not None and reference is not None and matched is None and
+                       fp.get("kind")!="wrong_class_matched")
+ if matched is not None:
+  reference=truth_by_id[matched["ground_truth_id"]]
+ kept=gt[:limit-1]
+ if reference is not None and reference not in kept:
+  kept=gt[:limit-2]+[reference]
+ return kept,[eligible[pred_id]],fp is None and matched is None,diagnostic_reference
+
+
+def _graphic(im,gt,preds,gfmt,pfmt,states,gs,floor,diagnostics=None):
  w,ht=im["width"],im["height"]
  label=f'{im["id"]} · {w} × {ht}'
  elems=['<div class="frame"><div class="cap">'+h(label)+'</div><svg aria-label="'+h(label)+'" role="img" viewBox="0 0 '+n(w)+' '+n(ht)+'" preserveAspectRatio="xMidYMid meet">','<title>'+h(label)+'</title>']
  total=len(gt)+sum(float(p.get("score",1))>=floor for p in preds);limit=120
+ sampled=(len(gt)>=limit and total>len(gt) and
+          gfmt in ("coco_xywh","yolo_cxcywh") and pfmt in ("coco_xywh","yolo_cxcywh"))
+ unknown=False
+ if sampled:
+  gt,preds,unknown,has_diagnostic_reference=_sample_starved_frame(im["id"],gt,preds,diagnostics or {},floor,limit)
  shown=0
  for pred,items,fmt in [(False,gt,gfmt),(True,preds,pfmt)]:
   for item in items:
@@ -45,12 +79,17 @@ def _graphic(im,gt,preds,gfmt,pfmt,states,gs,floor):
    box=_box(item,fmt,w,ht)
    if not box:continue
    x,y,bw,bh=box; key=(im["id"],item["id"]); state=states.get(key,"未列出") if pred else gs.get(key,"标注")
+   if pred and unknown:state="未列出"
    col=("#72b8ff" if state=="匹配正确" else "#b3a2ce" if state=="未列出" else "#ffbb72") if pred else "#77f4ce"
    tag=f'{"预测" if pred else "标注"} {item["id"]} · {item["label"]} · {state}'
    dash=' stroke-dasharray="5 4"' if pred else ''
    elems.append('<rect fill="none" vector-effect="non-scaling-stroke" stroke-width="2.2" stroke="'+col+'"'+dash+' x="'+n(x)+'" y="'+n(y)+'" width="'+n(bw)+'" height="'+n(bh)+'"><title>'+h(tag)+'</title></rect>');shown+=1
  elems.append('</svg>')
- if total>limit:elems.append('<small>仅绘制本图前 '+str(limit)+' 个框；请查原始数据。</small>')
+ if sampled:
+  note='本图框较多，部分显示（最多 '+str(limit)+' 个）；请查原始数据。'
+  if has_diagnostic_reference:note+='诊断参考不是配对。'
+  elems.append('<small>'+note+'</small>')
+ elif total>limit:elems.append('<small>仅绘制本图前 '+str(limit)+' 个框；请查原始数据。</small>')
  return ''.join(elems)+'</div>'
 def render_report(payload,result):
  """Build a UTF-8 standalone report. Never contacts hosts or embeds source images."""
@@ -98,7 +137,7 @@ def render_report(payload,result):
      if typ=='漏检' and g is not None:gs[im,g]=s
      rows.append((im,s,p or '—',g or '—',e.get('prediction_label','—'),e.get('ground_truth_label','—'),_diagnostic_iou(e['iou'],machine_threshold) if e.get('iou') is not None else '—'))
    ids=sorted(imlook,key=lambda f:(f not in errored,f))[:12]
-   parts.append('<div class="gallery">'+''.join(_graphic(imlook[im],gt[im],pred[im],payload['ground_truth_format'],ir['format'],states,gs,float(floor)) for im in ids)+'</div>')
+   parts.append('<div class="gallery">'+''.join(_graphic(imlook[im],gt[im],pred[im],payload['ground_truth_format'],ir['format'],states,gs,float(floor),dg) for im in ids)+'</div>')
    if len(imlook)>12:parts.append('<small>最多展示 12 张，已知错例优先。</small>')
    parts.append('<details><summary>框级记录 · '+str(len(rows))+' 条可见记录</summary>')
    if rows:parts.append(tbl(('图像','诊断','预测 ID','标注 ID','预测类','真实类','IoU'),sorted(rows,key=lambda row:(row[1]=='匹配正确',str(row[0]),str(row[2])))[:120]))
