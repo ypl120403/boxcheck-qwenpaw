@@ -66,3 +66,23 @@ python -X utf8 boxcheck_chat_check.py --case examples/preview/synthetic-case.jso
 一轮实际跟读的独立卡在请求后 **26.2 秒**生成文件，早于该轮最终答复约 **32.3 秒**；
 这是文件生成时间，不代表浏览器首屏。原生网页显示和本预览版 Windows 真对话未验收。
 公示的是汇总结果；真实逐框输入、原图、权重、回执/日志及私有验收包不在此分支。
+
+## 按证据查两路结果或具体框（独立离线入口）
+
+用确定性的程序直接查，不把聊天模型的回答当数据。示例只用仓库内的合成几何数据：
+
+```text
+python -X utf8 boxcheck_evidence.py examples/demo.json examples/preview/evidence-compare.json
+python -X utf8 boxcheck_evidence.py examples/demo.json examples/preview/evidence-frames.json
+```
+
+默认输出 JSON。加 `--format html` 可输出可离线打开的表格；例如在 cmd.exe（Windows）
+或 Bash 中，把上述第二条命令末尾改为 `--format html > evidence.html`，成功后再打开文件。
+比较请求必须确认完整路名及匹配规则；逐框请求必须确认路名、图片编号和预测框编号。
+查错路、错图、错框、置信度过滤、缺人工标注或明细达到上限时，明确拒绝并以状态码 2
+退出，不填猜测或部分结果。已确认没有目标的图可使用空人工标注列表。
+“占用者”来自同一幅图、同一条路、同一规则下真实成功匹配的另一预测框。
+输入阈值和案例摘要随结果一起输出，而不是从对话推断。
+这不是 QwenPaw 的原生按钮，也没有让任意自然语言自动调用工具；原有聊天验收器仍单独核对对话。
+证据组织参考 [FiftyOne 按图及对象保存匹配 ID 与 IoU 的文档](https://docs.voxel51.com/user_guide/evaluation/detections.html)；没有引入其代码或依赖。
+
