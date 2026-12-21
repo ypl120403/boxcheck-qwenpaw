@@ -92,3 +92,9 @@ python -X utf8 boxcheck_evidence.py examples/demo.json examples/preview/evidence
 [查看 COCO 标注和检测结果的离线导入说明](README-COCO-IMPORT.md)。输入通过校验后即可
 输出审计 JSON，并可生成已有的坐标复核报告；不需要人工拼成 BoxCheck JSON。纯本地，
 不读取图片，不修改 QwenPaw 宿主，不等同 COCO 官方 AP/mAP。
+
+## 直接导入 YOLO TXT（预览）
+
+[查看图像清单、真值和预测 TXT 的离线导入说明](README-YOLO.md)。不再手工转每个
+框的位置或拼完整 JSON；仍需确认类别顺序、图像尺寸和预测置信度。空文件与缺失文件
+分别处理。现有坐标复核报告可以读生成的规范 JSON，尚不等于原图交互复核。
