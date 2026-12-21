@@ -69,9 +69,19 @@ def _frame(raw_runs, image_ids, selected, confidence, evidence, ground_truth):
     if image_id not in image_ids:
         fail("UNKNOWN_IMAGE", f"该案例没有图片：{image_id}")
     run = raw_runs[run_name]
-    pred = next((r for r in run["predictions"] if r["id"] == pred_id and r["image_id"] == image_id), None)
+    rows = run["predictions"]
+    pred = next((r for r in rows if r["id"] == pred_id and r["image_id"] == image_id), None)
     if pred is None:
-        fail("UNKNOWN_PREDICTION", f"{run_name} / {image_id} 没有预测框 {pred_id}，不会借用另一条路同名的框。")
+        message = f"{run_name} / {image_id} 没有预测框 {pred_id}，不会借用另一条路同名的框。"
+        if (type(run_name) is type(image_id) is type(pred_id) is str
+                and type(run) is dict and type(run["name"]) is str and type(rows) is list):
+            # The validated CLI case has unique prediction IDs within this run.
+            owner = next((r["image_id"] for r in rows
+                          if type(r) is dict and type(r["id"]) is type(r["image_id"]) is str
+                          and r["id"] == pred_id and r["image_id"] != image_id), None)
+            if owner is not None:
+                message += f"该预测框在所选预测路中所属的图片：{owner}。"
+        fail("UNKNOWN_PREDICTION", message)
     if pred["score"] < confidence:
         threshold_label = f"{confidence:g}"
         if float(threshold_label) != confidence:
