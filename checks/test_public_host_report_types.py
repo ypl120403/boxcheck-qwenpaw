@@ -53,6 +53,20 @@ class PluginTestHost:
             SimpleNamespace(text=json.dumps({"report": response}))])
 name = "qwenpaw.plugins.testing"
 module = ModuleType(name)
+# The stub supplies local package provenance so the existing 2.3.1 receipt
+# assertion still tests the contract without the real SDK.
+site = Path(case).parent
+relative = Path("qwenpaw/plugins/testing.py")
+origin = site / relative
+origin.parent.mkdir(parents=True)
+origin.touch()
+info = site / "qwenpaw-2.3.1.dist-info"
+info.mkdir()
+(info / "METADATA").write_text("Metadata-Version: 2.1\nName: qwenpaw\nVersion: 2.3.1\n", encoding="utf-8")
+(info / "RECORD").write_text(f"{relative.as_posix()},,\n", encoding="utf-8")
+sys.path.insert(0, str(site))
+module.__file__ = str(origin)
+PluginTestHost.__module__ = name
 module.PluginTestHost = PluginTestHost
 sys.modules[name] = module
 sys.argv[:] = ["verify_public_host.py", case, plugin]
