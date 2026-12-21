@@ -287,7 +287,12 @@ def audit_selected_predictions(payload, rule, frames):
     return _audit(payload, (rule, targets, records)), records
 
 
-def _audit(payload, selection=None):
+def _audit_compare_subset(payload, rule, names):
+    """Private comparison result; validate all runs, match only requested ones."""
+    return _audit(payload, comparison=(rule, frozenset(names)))
+
+
+def _audit(payload, selection=None, *, comparison=None):
     raw=_obj(payload,"payload")
     images={}
     for i,row in enumerate(_rows(raw.get("images"),"images",2000)):
@@ -314,6 +319,7 @@ def _audit(payload, selection=None):
     if not runs:
         raise AuditInputError("runs: provide at least one prediction run")
     reports, names, remaining, total=[],set(),MAX_PAIRS,0
+    truth_counts=None
     for i,row in enumerate(runs):
         key=f"runs[{i}]"
         r=_obj(row,key)
@@ -327,9 +333,23 @@ def _audit(payload, selection=None):
         if total>MAX_TOTAL_PREDICTIONS:
             raise AuditInputError(f"total prediction limit {MAX_TOTAL_PREDICTIONS} exceeded")
         preds=[p for p in _parse_boxes(items,fmt,images,key+".predictions",True) if p.score>=conf]
+        if comparison is not None and name not in comparison[1]:
+            # Same nominal work counted by _edges, after all rows have been
+            # parsed and confidence filtered and before the next run's checks.
+            if truth_counts is None:
+                truth_counts=Counter(g.image for g in truth)
+            n=sum(truth_counts.get(p.image,0) for p in preds)
+            if n>remaining:
+                raise AuditInputError(f"pair budget {MAX_PAIRS} exceeded across runs")
+            remaining-=n
+            continue
         preds.sort(key=lambda p:(-p.score,p.image,p.id))
         f,b,n=_edges(truth,preds,remaining)
         remaining-=n
+        if comparison is not None:
+            mode=comparison[0]
+            reports.append(dict(name=name,rules={mode:_calc(truth,preds,f,b,iou,mode)}))
+            continue
         capture_rule, capture = None, None
         if selection is not None and (targets := selection[1].get(name)):
             capture_rule, capture = selection[0], (name, targets, selection[2])

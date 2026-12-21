@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 
-from yolo_audit import AuditInputError, MAX_EVIDENCE_SELECTIONS, audit, audit_selected_predictions
+from yolo_audit import AuditInputError, MAX_EVIDENCE_SELECTIONS, _audit_compare_subset, audit, audit_selected_predictions
 
 METRICS = ("tp", "fp", "fn")
 RULES = ("class_first", "class_agnostic")
@@ -124,6 +124,8 @@ def resolve(payload, request):
         if action == "explain":
             keys = [(row["run"], row["image_id"], row["prediction_id"]) for row in selections]
             report, evidence = audit_selected_predictions(payload, rule, keys)
+        elif isinstance(payload["runs"], list) and len(selections) < len(payload["runs"]):
+            report = _audit_compare_subset(payload, rule, selections)
         else:
             report = audit(payload)
     except (AuditInputError, TypeError, ValueError, RecursionError) as exc:
