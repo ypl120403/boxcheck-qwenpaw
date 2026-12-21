@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 
-from yolo_audit import AuditInputError, audit
+from yolo_audit import AuditInputError, MAX_EVIDENCE_SELECTIONS, audit, audit_selected_predictions
 
 METRICS = ("tp", "fp", "fn")
 RULES = ("class_first", "class_agnostic")
@@ -45,7 +45,7 @@ def _request_shape(request):
         fail("INVALID_REQUEST", "明确选择 action: compare/explain 和 rule: class_first/class_agnostic。")
     key = "runs" if action == "compare" else "frames"
     values = request.get(key)
-    lower, upper = (2, 8) if action == "compare" else (1, 16)
+    lower, upper = (2, 8) if action == "compare" else (1, MAX_EVIDENCE_SELECTIONS)
     if set(request) != {"action", "rule", key} or not isinstance(values, list) or not lower <= len(values) <= upper:
         fail("INVALID_REQUEST", f"仅接受 action、rule、{key}（{lower}–{upper} 项）；阈值只能来自案例。")
     if action == "compare":
@@ -61,38 +61,29 @@ def _request_shape(request):
     return action, request["rule"], values
 
 
-def _frame(payload, named, image_ids, rule, selected, confidence):
+def _frame(raw_runs, image_ids, selected, confidence, evidence):
     run_name, image_id, pred_id = (selected[k] for k in ("run","image_id","prediction_id"))
-    if run_name not in named:
+    if run_name not in raw_runs:
         fail("UNKNOWN_RUN", f"该案例没有预测路：{run_name}")
     if image_id not in image_ids:
         fail("UNKNOWN_IMAGE", f"该案例没有图片：{image_id}")
-    run = payload[run_name]
+    run = raw_runs[run_name]
     pred = next((r for r in run["predictions"] if r["id"] == pred_id and r["image_id"] == image_id), None)
     if pred is None:
         fail("UNKNOWN_PREDICTION", f"{run_name} / {image_id} 没有预测框 {pred_id}，不会借用另一条路同名的框。")
     if pred["score"] < confidence:
         fail("EXCLUDED_BY_CONFIDENCE", f"{pred_id} 的置信度低于当前阈值 {confidence:g}，本次没有参评。")
-    diag = named[run_name]["rules"][rule]["diagnostics"]
-
-    def belongs(row):
-        return row["prediction_id"] == pred_id and row["image_id"] == image_id
-
-    err = next((r for r in diag["false_positives"] if belongs(r)), None)
-    match = next((r for r in diag["matches"] if belongs(r) and r["correct_class"]), None)
-    if err is None and match is None:
-        fail("EVIDENCE_UNAVAILABLE", f"{pred_id} 没有可查的诊断明细（可能达到报告行数上限）；不推断结论。")
-    record = err if err is not None else match
-    kind = err["kind"] if err is not None else "true_positive"
+    entry = evidence.get((run_name, image_id, pred_id))
+    if entry is None:
+        fail("EVIDENCE_UNAVAILABLE", f"{pred_id} 没有可查的诊断明细；不推断结论。")
+    record, occupied_by = entry
+    kind = record.get("kind")
+    if kind is None and record.get("correct_class") is True:
+        kind = "true_positive"
     if kind not in REASONS:
         fail("EVIDENCE_UNAVAILABLE", f"{pred_id} 的诊断类别未支持；不推断结论。")
-    occupied_by = None
-    if kind == "duplicates":
-        owner = next((r for r in diag["matches"] if r["image_id"] == image_id and
-                      r["ground_truth_id"] == record["ground_truth_id"] and r["correct_class"]), None)
-        if owner is None:
-            fail("EVIDENCE_UNAVAILABLE", f"{pred_id} 的占用者不在报告明细内；不推断占用关系。")
-        occupied_by = owner["prediction_id"]
+    if kind == "duplicates" and occupied_by is None:
+        fail("EVIDENCE_UNAVAILABLE", f"{pred_id} 的占用者不能确认；不推断占用关系。")
     reason = REASONS[kind]
     if occupied_by is not None:
         reason += f"：标注 {record['ground_truth_id']} 已由 {occupied_by} 正确匹配"
@@ -115,7 +106,11 @@ def resolve(payload, request):
         data = json.dumps(payload, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",",":")).encode("utf-8")
         if len(data) > CASE_BYTES:
             raise ValueError("case exceeds maximum size")
-        report = audit(payload)
+        if action == "explain":
+            keys = [(row["run"], row["image_id"], row["prediction_id"]) for row in selections]
+            report, evidence = audit_selected_predictions(payload, rule, keys)
+        else:
+            report = audit(payload)
     except (AuditInputError, TypeError, ValueError, RecursionError) as exc:
         raise EvidenceError("INVALID_CASE", f"审计输入无效：{exc}") from exc
     named = {r["name"]: r for r in report["runs"]}
@@ -137,7 +132,7 @@ def resolve(payload, request):
     else:
         raw_runs = {r["name"]:r for r in payload["runs"]}
         ids = {r["id"] for r in payload["images"]}
-        result["frames"] = [_frame(raw_runs,named,ids,rule,selection,result["confidence_threshold"])
+        result["frames"] = [_frame(raw_runs,ids,selection,result["confidence_threshold"],evidence)
                             for selection in selections]
     return result
 

@@ -8,6 +8,7 @@ MAX_ROWS = 5000
 MAX_TOTAL_PREDICTIONS = 10000
 MAX_PAIRS = 500000
 MAX_DETAIL = 120
+MAX_EVIDENCE_SELECTIONS = 16
 IOU_DECIMALS = 12
 FORMATS = {"coco_xywh", "yolo_cxcywh"}
 FP_KINDS = ("duplicates", "wrong_class_overlap", "localization_error", "background", "assignment_conflict")
@@ -139,7 +140,7 @@ def _edges(truth, predictions, budget):
     return forward, reverse, n
 
 
-def _calc(truth,preds,edges,reverse,threshold,mode):
+def _calc(truth,preds,edges,reverse,threshold,mode,selection=None):
     gp, pg = {}, {}
     passes= (True,False) if mode=="class_first" else (None,)
     for same in passes:
@@ -166,6 +167,27 @@ def _calc(truth,preds,edges,reverse,threshold,mode):
             omitted[group]+=1
     correct_p={p.id for p in preds if p.id in pg and pg[p.id][0].label==p.label}
     correct_g={g.id for g in truth if g.id in gp and gp[g.id][0].label==g.label}
+    if selection is not None and MAX_DETAIL > 0:
+        run_name, targets, records = selection
+        add_report_row = add
+
+        def add(group, row):
+            # Keep the capped report as-is and retain only requested evidence.
+            add_report_row(group, row)
+            if group == "misses":
+                return
+            frame = (row["image_id"], row["prediction_id"])
+            if frame not in targets or (group == "matches" and not row["correct_class"]):
+                return
+            owner_id = None
+            if row.get("kind") == "duplicates":
+                # gp is the real final owner map from the full run, not the
+                # truncated matches list or a rerun with isolated predictions.
+                owner = gp.get(row["ground_truth_id"])
+                if owner is not None and owner[0].id in correct_p:
+                    owner_id = owner[0].id
+            records[(run_name, *frame)] = (dict(row), owner_id)
+
     rounded=lambda v: round(v,12)
     for p in preds:
         linked=pg.get(p.id)
@@ -233,6 +255,26 @@ def _calc(truth,preds,edges,reverse,threshold,mode):
 
 def audit(payload: dict) -> dict:
     """Compare 1-8 prediction sets against one GT on two fixed-threshold match rules."""
+    return _audit(payload)
+
+
+def audit_selected_predictions(payload, rule, frames):
+    """Return the normal report plus at most 16 exact per-frame evidence rows."""
+    if rule not in ("class_first", "class_agnostic"):
+        raise AuditInputError("unknown evidence match rule")
+    if not isinstance(frames, (tuple, list)) or not 1 <= len(frames) <= MAX_EVIDENCE_SELECTIONS:
+        raise AuditInputError(f"provide 1–{MAX_EVIDENCE_SELECTIONS} evidence frames")
+    targets = defaultdict(set)
+    for frame in frames:
+        if not isinstance(frame, (tuple, list)) or len(frame) != 3:
+            raise AuditInputError("evidence frame must contain run, image_id and prediction_id")
+        run, image, prediction = (_str(value, "evidence frame") for value in frame)
+        targets[run].add((image, prediction))
+    records = {}
+    return _audit(payload, (rule, targets, records)), records
+
+
+def _audit(payload, selection=None):
     raw=_obj(payload,"payload")
     images={}
     for i,row in enumerate(_rows(raw.get("images"),"images",2000)):
@@ -275,7 +317,11 @@ def audit(payload: dict) -> dict:
         preds.sort(key=lambda p:(-p.score,p.image,p.id))
         f,b,n=_edges(truth,preds,remaining)
         remaining-=n
-        rules={mode:_calc(truth,preds,f,b,iou,mode) for mode in ("class_first","class_agnostic")}
+        capture_rule, capture = None, None
+        if selection is not None and (targets := selection[1].get(name)):
+            capture_rule, capture = selection[0], (name, targets, selection[2])
+        rules={mode:_calc(truth,preds,f,b,iou,mode,capture if mode==capture_rule else None)
+               for mode in ("class_first","class_agnostic")}
         delta={k:rules["class_first"]["counts"][k]-rules["class_agnostic"]["counts"][k] for k in ("tp","fp","fn")}
         reports.append(dict(name=name,predictions_total=len(items),predictions_kept=len(preds),rules=rules,
                             class_first_minus_class_agnostic=delta))
