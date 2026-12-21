@@ -1,5 +1,6 @@
 """Download only the explicitly requested, pinned official test inputs."""
 import argparse
+from hashlib import sha256
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -13,11 +14,26 @@ ASSETS = (
 )
 
 
+def _verify_existing_asset(path, expected, maximum):
+    digest=sha256()
+    remaining=maximum
+    # Use a real-byte sentinel, with no buffered read-ahead beyond the limit.
+    with path.open("rb",buffering=0) as source:
+        while chunk := source.read(min(1024*1024,remaining+1)):
+            remaining-=len(chunk)
+            if remaining<0:
+                raise ValueError(f"{path.name}: existing file exceeds its size limit")
+            digest.update(chunk)
+    observed=digest.hexdigest()
+    if observed!=expected:
+        raise ValueError(f"unexpected SHA256 for {path.name}: {observed}")
+
+
 def download(directory, asset, open_url=urlopen):
     name, url, digest, maximum = asset
     dest = directory/name
     if dest.exists():
-        ensure_hash(dest,digest)
+        _verify_existing_asset(dest,digest,maximum)
         return dest
     temp = None
     try:
@@ -41,7 +57,7 @@ def download(directory, asset, open_url=urlopen):
         try:
             os.link(temp,dest)
         except FileExistsError:
-            ensure_hash(dest,digest)
+            _verify_existing_asset(dest,digest,maximum)
         return dest
     finally:
         if temp is not None:
