@@ -3,6 +3,7 @@ import argparse
 from hashlib import sha256
 from html import escape
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -98,13 +99,22 @@ def render_check(report):
                 "<p class='terminal'>请另外检查人工标注和类别字典的来源；预检不验证它们是否正确。</p></section>")
 
 
+def _has_same_file_identity(source, output):
+    try:
+        source_stat = source.stat()
+        return bool(source_stat.st_ino and os.path.samestat(source_stat, output.stat()))
+    except OSError:
+        # Missing/unreadable files still follow the usual preflight handling.
+        return False
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--case",type=Path,required=True,help="a UTF-8 BoxCheck input JSON")
     p.add_argument("--out",type=Path,required=True,help="output HTML (including on invalid input)")
     p.add_argument("--json",action="store_true",help="emit machine-readable preflight status to stdout")
     a=p.parse_args()
-    if a.case.resolve()==a.out.resolve():
+    if a.case.resolve()==a.out.resolve() or _has_same_file_identity(a.case, a.out):
         p.error("output must not overwrite the selected input")
     report=inspect_case(a.case)
     try:
