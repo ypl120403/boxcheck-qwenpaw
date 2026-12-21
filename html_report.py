@@ -1,5 +1,5 @@
 """Deterministic standalone HTML viewer for the BoxCheck audit JSON. Python 3.8+, stdlib only."""
-import argparse, html, json, math
+import argparse, html, json, math, os
 from pathlib import Path
 from collections import defaultdict
 
@@ -111,6 +111,22 @@ def load_unique_json(path):
   return json.load(stream,object_pairs_hook=unique_object)
 
 
+def protect_report_source(source, source_stat, *outputs, hint="choose a different output path"):
+    try:
+        source_path = source.resolve(strict=True)
+        for output in outputs:
+            if output.resolve() == source_path:
+                raise ValueError(f'refusing to overwrite input via {output.name}; {hint}')
+            try:
+                output_stat = output.stat()
+            except FileNotFoundError:
+                continue
+            if os.path.samestat(source_stat, output_stat):
+                raise ValueError(f'refusing to overwrite input via {output.name}; {hint}')
+    except RuntimeError as exc:
+        # Some pathlib versions use RuntimeError for a symbolic-link loop.
+        raise ValueError(f'cannot resolve input/output paths: {exc}') from exc
+
 def _same_audit(saved, computed):
  # JSON formatting and key order are immaterial; bool is not a number here.
  if isinstance(computed,dict):
@@ -130,12 +146,16 @@ def main():
  parser.add_argument('payload');parser.add_argument('result');parser.add_argument('output')
  a=parser.parse_args()
  try:
-  payload,saved=load_unique_json(a.payload),load_unique_json(a.result)
+  payload_path,audit_path,output=map(Path,(a.payload,a.result,a.output))
+  for source in (payload_path,audit_path):
+   protect_report_source(source,source.stat(),output,
+                         hint=f"choose a different output path to protect {source.name}")
+  payload,saved=load_unique_json(payload_path),load_unique_json(audit_path)
   computed=audit(payload)
   if not _same_audit(saved,computed):
    raise ValueError("audit result does not match input; regenerate audit.json from this input")
   report=render_report(payload,computed)
-  Path(a.output).write_text(report,encoding='utf-8')
+  output.write_text(report,encoding='utf-8')
  except (ValueError,OSError,RecursionError) as exc:
   print('REPORT ERROR: '+ascii(str(exc)),file=sys.stderr)
   return 2

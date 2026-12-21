@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 from yolo_audit import audit, AuditInputError
-from html_report import load_unique_json, render_report
+from html_report import load_unique_json, protect_report_source, render_report
 ROOT = Path(__file__).resolve().parent
 
 def write_atomic(path, text):
@@ -21,22 +21,6 @@ def write_atomic(path, text):
     finally:
         Path(tmp).unlink(missing_ok=True)
 
-def _protect_input(source, source_stat, *outputs):
-    try:
-        source_path = source.resolve(strict=True)
-        for output in outputs:
-            if output.resolve() == source_path:
-                raise ValueError(f'refusing to overwrite input via {output.name}; choose a different --out directory')
-            try:
-                output_stat = output.stat()
-            except FileNotFoundError:
-                continue
-            if os.path.samestat(source_stat, output_stat):
-                raise ValueError(f'refusing to overwrite input via {output.name}; choose a different --out directory')
-    except RuntimeError as exc:
-        # Some pathlib versions use RuntimeError for a symbolic-link loop.
-        raise ValueError(f'cannot resolve input/output paths: {exc}') from exc
-
 def main():
     p=argparse.ArgumentParser(description="BoxAudit: deterministic offline detection diagnostics.")
     p.add_argument('--input',type=Path,default=ROOT/'examples'/'demo.json',help='Input contract JSON; default: built-in synthetic experiment')
@@ -46,7 +30,8 @@ def main():
         audit_path, report_path = args.out/'audit.json', args.out/'report.html'
         input_stat = args.input.stat()
         if input_stat.st_size>12_000_000: raise ValueError('input larger than 12 MB')
-        _protect_input(args.input, input_stat, audit_path, report_path)
+        protect_report_source(args.input, input_stat, audit_path, report_path,
+                              hint="choose a different --out directory")
         data=load_unique_json(args.input)
         result=audit(data)
         html=render_report(data,result)
