@@ -3,6 +3,7 @@
 No imports of or dependency on YOLO for the conversion functions/tests.
 """
 import argparse
+from collections.abc import Mapping
 import hashlib
 import json
 from pathlib import Path
@@ -39,12 +40,24 @@ def coco_rows(image, lines, names):
     return rows
 
 
+def _prediction_float(value, field):
+    # The native tensor's .tolist() supplies Python numbers, not coercible text.
+    if type(value) not in (int, float):
+        raise ValueError(f"prediction {field}: expected a number")
+    return float(value)
+
+
 def pred_rows(image, xyxy, scores, tags, names):
     rows = []
     for i, (corners, score, tag) in enumerate(zip(xyxy, scores, tags, strict=True),1):
-        x1,y1,x2,y2=map(float,corners)
-        rows.append(dict(id=f"{image}:p{i:03d}",image_id=image,label=_lookup(names,tag),
-                         bbox=[x1,y1,x2-x1,y2-y1],score=float(score)))
+        if isinstance(corners, (Mapping, str, bytes, bytearray)):
+            raise ValueError("prediction coordinates: expected four numeric values")
+        x1,y1,x2,y2=(_prediction_float(value, "coordinates") for value in corners)
+        if type(tag) not in (int, float):
+            raise ValueError("unknown category: expected a number")
+        label = _lookup(names,tag)
+        rows.append(dict(id=f"{image}:p{i:03d}",image_id=image,label=label,
+                         bbox=[x1,y1,x2-x1,y2-y1],score=_prediction_float(score, "confidence")))
     return rows
 
 
