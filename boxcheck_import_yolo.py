@@ -69,16 +69,31 @@ class _InputBudget:
                     raise YoloImportError(f"{field}: missing file; {missing_hint}")
                 raise YoloImportError(f"{field}: expected a regular file")
             with path.open("rb") as src:
+                bound = self.remaining + 1
+                first = bound
                 if seen_files is not None:
                     info = os.fstat(src.fileno())
                     # Inspect the object actually read, not a second path lookup.
                     # A platform without a usable inode still has the path guard.
-                    if info.st_ino and stat.S_ISREG(info.st_mode):
-                        identity = (info.st_dev, info.st_ino)
-                        if identity in seen_files:
-                            raise YoloImportError(f"{field}: multiple images reference the same physical label file")
-                        seen_files.add(identity)
-                data = src.read(self.remaining + 1)
+                    if stat.S_ISREG(info.st_mode):
+                        if info.st_ino:
+                            identity = (info.st_dev, info.st_ino)
+                            if identity in seen_files:
+                                raise YoloImportError(f"{field}: multiple images reference the same physical label file")
+                            seen_files.add(identity)
+                        hint = getattr(info,"st_size",None)
+                        if type(hint) is int and hint >= 0:
+                            first = min(bound,hint+1)
+                data = src.read(first)
+                # A filled small read means the hint may be stale. Only
+                # actual bytes from the same descriptor decide the limit.
+                if first < bound and len(data) == first:
+                    rest = bound-first
+                    tail = src.read(rest)
+                    if len(tail) >= rest:
+                        raise YoloImportError(f"{field}: combined input limit 16 MiB exceeded")
+                    data += tail
+                    del tail
         except OSError as exc:
             raise YoloImportError(f"{field}: cannot read file ({exc.strerror or type(exc).__name__})") from None
         if len(data) > self.remaining:
