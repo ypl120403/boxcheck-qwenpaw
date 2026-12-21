@@ -281,7 +281,12 @@ def _audit_explain_subset(payload, rule, frames):
     return _selected_predictions(payload, rule, frames, subset=True)
 
 
-def _selected_predictions(payload, rule, frames, *, subset=False):
+def _audit_explain_cli(payload, rule, frames, *, subset):
+    """Private CLI-only capture. Projected graphs never become public reports."""
+    return _selected_predictions(payload, rule, frames, subset=subset, project_images=True)
+
+
+def _selected_predictions(payload, rule, frames, *, subset=False, project_images=False):
     if rule not in ("class_first", "class_agnostic"):
         raise AuditInputError("unknown evidence match rule")
     if not isinstance(frames, (tuple, list)) or not 1 <= len(frames) <= MAX_EVIDENCE_SELECTIONS:
@@ -294,7 +299,7 @@ def _selected_predictions(payload, rule, frames, *, subset=False):
         targets[run].add((image, prediction))
     records = {}
     return _audit(payload, (rule, targets, records),
-                  subset=(rule, targets) if subset else None), records
+                  subset=(rule, targets) if subset else None, project_images=project_images), records
 
 
 def _audit_compare_subset(payload, rule, names):
@@ -302,7 +307,7 @@ def _audit_compare_subset(payload, rule, names):
     return _audit(payload, subset=(rule, frozenset(names)))
 
 
-def _audit(payload, selection=None, *, subset=None):
+def _audit(payload, selection=None, *, subset=None, project_images=False):
     raw=_obj(payload,"payload")
     images={}
     for i,row in enumerate(_rows(raw.get("images"),"images",2000)):
@@ -354,6 +359,26 @@ def _audit(payload, selection=None, *, subset=None):
                 raise AuditInputError(f"pair budget {MAX_PAIRS} exceeded across runs")
             remaining-=n
             continue
+        if (project_images and len(truth)*len(preds)>=25_000
+                and (requested_frames := selection[1].get(name))):
+            wanted={frame[0] for frame in requested_frames}
+            if not wanted.issuperset(images):
+                if truth_counts is None:
+                    truth_counts=Counter(g.image for g in truth)
+                skipped=sum(truth_counts.get(p.image,0) for p in preds if p.image not in wanted)
+                if skipped>=25_000:
+                    chosen=[p for p in preds if p.image in wanted]
+                    full=skipped+sum(truth_counts.get(p.image,0) for p in chosen)
+                    if full>remaining:
+                        raise AuditInputError(f"pair budget {MAX_PAIRS} exceeded across runs")
+                    remaining-=full
+                    chosen.sort(key=lambda p:(-p.score,p.image,p.id))
+                    local_truth=[g for g in truth if g.image in wanted]
+                    f,b,_=_edges(local_truth,chosen,full)
+                    # All eligible competitors in these images still take part.
+                    # Discard the local summary; only the capture is observable.
+                    _calc(local_truth,chosen,f,b,iou,selection[0],(name,requested_frames,selection[2]))
+                    continue
         preds.sort(key=lambda p:(-p.score,p.image,p.id))
         f,b,n=_edges(truth,preds,remaining)
         remaining-=n

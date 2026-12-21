@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 from yolo_audit import (AuditInputError, MAX_EVIDENCE_SELECTIONS, _audit_compare_subset,
-                        _audit_explain_subset, audit, audit_selected_predictions)
+                        _audit_explain_cli, _audit_explain_subset, audit, audit_selected_predictions)
 
 METRICS = ("tp", "fp", "fn")
 RULES = ("class_first", "class_agnostic")
@@ -119,6 +119,10 @@ def _frame(raw_runs, image_ids, selected, confidence, evidence, ground_truth):
 
 
 def resolve(payload, request):
+    return _resolve(payload, request)
+
+
+def _resolve(payload, request, *, cli_images=False):
     action, rule, selections = _request_shape(request)
     if not isinstance(payload, dict):
         fail("INVALID_CASE", "案例必须是 JSON 对象。")
@@ -134,7 +138,10 @@ def resolve(payload, request):
             raise ValueError("case exceeds maximum size")
         if action == "explain":
             keys = [(row["run"], row["image_id"], row["prediction_id"]) for row in selections]
-            if isinstance(payload["runs"], list) and len({key[0] for key in keys}) < len(payload["runs"]):
+            subset = isinstance(payload["runs"], list) and len({key[0] for key in keys}) < len(payload["runs"])
+            if cli_images:
+                report, evidence = _audit_explain_cli(payload, rule, keys, subset=subset)
+            elif subset:
                 report, evidence = _audit_explain_subset(payload, rule, keys)
             else:
                 report, evidence = audit_selected_predictions(payload, rule, keys)
@@ -252,8 +259,8 @@ def main(argv=None):
     ap.add_argument("--format", choices=("json","html"), default="json")
     args = ap.parse_args(argv)
     try:
-        result = resolve(read_json(args.case, CASE_BYTES, role="案例 JSON"),
-                         read_json(args.request, REQUEST_BYTES, role="请求 JSON"))
+        result = _resolve(read_json(args.case, CASE_BYTES, role="案例 JSON"),
+                          read_json(args.request, REQUEST_BYTES, role="请求 JSON"), cli_images=True)
     except EvidenceError as err:
         sys.stderr.buffer.write((f"{err.code}: {err}\n").encode("utf-8", "backslashreplace"))
         return 2
