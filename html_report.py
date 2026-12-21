@@ -98,7 +98,7 @@ def render_report(payload,result):
  parts.append('<footer>BOXCHECK · LOCAL REPORT / 选择另一种规则或展开框级记录，无需网络。</footer></main></body></html>')
  return ''.join(parts)
 def load_unique_json(path):
- """Read UTF-8 JSON, rejecting repeated field names within each object."""
+ """Read UTF-8 JSON without repeated fields or nonstandard number literals."""
  def unique_object(pairs):
   obj={}
   for key,value in pairs:
@@ -107,8 +107,11 @@ def load_unique_json(path):
    obj[key]=value
   return obj
 
+ def reject_constant(_):
+  raise ValueError("non-finite JSON literal")
+
  with Path(path).open(encoding='utf-8-sig') as stream:
-  return json.load(stream,object_pairs_hook=unique_object)
+  return json.load(stream,object_pairs_hook=unique_object,parse_constant=reject_constant)
 
 
 def protect_report_source(source, source_stat, *outputs, hint="choose a different output path"):
