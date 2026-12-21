@@ -59,11 +59,11 @@ class _InputBudget:
     def __init__(self):
         self.remaining = MAX_INPUT_BYTES
 
-    def read(self, path, field):
+    def read(self, path, field, *, missing_hint):
         try:
             if not path.is_file():
                 if not path.exists():
-                    raise YoloImportError(f"{field}: missing file; an existing empty TXT means zero boxes")
+                    raise YoloImportError(f"{field}: missing file; {missing_hint}")
                 raise YoloImportError(f"{field}: expected a regular file")
             with path.open("rb") as src:
                 data = src.read(self.remaining + 1)
@@ -92,7 +92,8 @@ def _label_file(value, field):
 
 def _read_manifest(path, budget):
     try:
-        meta = json.loads(budget.read(Path(path), "manifest"), object_pairs_hook=_object_pairs,
+        text = budget.read(Path(path), "manifest", missing_hint="provide the required JSON with images and classes")
+        meta = json.loads(text, object_pairs_hook=_object_pairs,
                           parse_constant=_bad_json_constant)
     except (json.JSONDecodeError, RecursionError, ValueError) as exc:
         if isinstance(exc, YoloImportError):
@@ -213,7 +214,9 @@ def _read_dir(root, role, images, label_parts, classes, budget, repairs, *,
         if path in used:
             raise YoloImportError(f"{field}: multiple images resolve to the same label file")
         used.add(path)
-        for j, line in enumerate(budget.read(path, field).splitlines(), 1):
+        text = budget.read(path, field,
+                           missing_hint="use an explicitly empty TXT only after confirming zero boxes for this image")
+        for j, line in enumerate(text.splitlines(), 1):
             if not line.strip():
                 continue
             loc = f"{field}:{j}"
