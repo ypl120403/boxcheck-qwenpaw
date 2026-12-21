@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 from yolo_audit import audit, AuditInputError
-from html_report import render_report
+from html_report import load_unique_json, render_report
 ROOT = Path(__file__).resolve().parent
 
 def write_atomic(path, text):
@@ -47,7 +47,7 @@ def main():
         input_stat = args.input.stat()
         if input_stat.st_size>12_000_000: raise ValueError('input larger than 12 MB')
         _protect_input(args.input, input_stat, audit_path, report_path)
-        with args.input.open(encoding='utf-8-sig') as f: data=json.load(f)
+        data=load_unique_json(args.input)
         result=audit(data)
         html=render_report(data,result)
         serialized=json.dumps(result,indent=2,ensure_ascii=False,allow_nan=False)+'\n'

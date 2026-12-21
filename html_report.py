@@ -97,6 +97,20 @@ def render_report(payload,result):
   parts.append('</section>')
  parts.append('<footer>BOXCHECK · LOCAL REPORT / 选择另一种规则或展开框级记录，无需网络。</footer></main></body></html>')
  return ''.join(parts)
+def load_unique_json(path):
+ """Read UTF-8 JSON, rejecting repeated field names within each object."""
+ def unique_object(pairs):
+  obj={}
+  for key,value in pairs:
+   if key in obj:
+    raise ValueError(f"duplicate JSON field: {key[:120]!r}")
+   obj[key]=value
+  return obj
+
+ with Path(path).open(encoding='utf-8-sig') as stream:
+  return json.load(stream,object_pairs_hook=unique_object)
+
+
 def _same_audit(saved, computed):
  # JSON formatting and key order are immaterial; bool is not a number here.
  if isinstance(computed,dict):
@@ -115,9 +129,8 @@ def main():
  parser=argparse.ArgumentParser(description="复核框检输入和审计结果，再生成离线报告")
  parser.add_argument('payload');parser.add_argument('result');parser.add_argument('output')
  a=parser.parse_args()
- def read(p):return json.loads(Path(p).read_text(encoding='utf-8-sig'))
  try:
-  payload,saved=read(a.payload),read(a.result)
+  payload,saved=load_unique_json(a.payload),load_unique_json(a.result)
   computed=audit(payload)
   if not _same_audit(saved,computed):
    raise ValueError("audit result does not match input; regenerate audit.json from this input")
