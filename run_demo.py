@@ -25,8 +25,19 @@ def _write_reports(*reports):
             with file:
                 file.write(text)
             staged.append((temp, path))
-        for temp, path in staged:
-            os.replace(temp, path)
+        for i, (temp, path) in enumerate(staged):
+            try:
+                os.replace(temp, path)
+            except OSError as exc:
+                if not i:
+                    raise
+                updated = ", ".join(previous.name for _, previous in staged[:i])
+                cause = exc.strerror or (str(exc) if exc.filename is None and exc.filename2 is None
+                                         else type(exc).__name__)
+                raise ValueError(
+                    f"partial report update: {updated} updated; {path.name} replacement failed. "
+                    f"Do not use these reports together; rerun to refresh both. Cause: {cause}"
+                ) from exc
 
 def _check_report_targets(*targets):
     # Preview both fixed destinations before any output is replaced. This
