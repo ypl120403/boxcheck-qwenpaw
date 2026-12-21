@@ -273,6 +273,15 @@ def audit(payload: dict) -> dict:
 
 def audit_selected_predictions(payload, rule, frames):
     """Return the normal report plus at most 16 exact per-frame evidence rows."""
+    return _selected_predictions(payload, rule, frames)
+
+
+def _audit_explain_subset(payload, rule, frames):
+    """Private Explain result with capture only in requested runs and rule."""
+    return _selected_predictions(payload, rule, frames, subset=True)
+
+
+def _selected_predictions(payload, rule, frames, *, subset=False):
     if rule not in ("class_first", "class_agnostic"):
         raise AuditInputError("unknown evidence match rule")
     if not isinstance(frames, (tuple, list)) or not 1 <= len(frames) <= MAX_EVIDENCE_SELECTIONS:
@@ -284,15 +293,16 @@ def audit_selected_predictions(payload, rule, frames):
         run, image, prediction = (_str(value, "evidence frame") for value in frame)
         targets[run].add((image, prediction))
     records = {}
-    return _audit(payload, (rule, targets, records)), records
+    return _audit(payload, (rule, targets, records),
+                  subset=(rule, targets) if subset else None), records
 
 
 def _audit_compare_subset(payload, rule, names):
     """Private comparison result; validate all runs, match only requested ones."""
-    return _audit(payload, comparison=(rule, frozenset(names)))
+    return _audit(payload, subset=(rule, frozenset(names)))
 
 
-def _audit(payload, selection=None, *, comparison=None):
+def _audit(payload, selection=None, *, subset=None):
     raw=_obj(payload,"payload")
     images={}
     for i,row in enumerate(_rows(raw.get("images"),"images",2000)):
@@ -320,6 +330,7 @@ def _audit(payload, selection=None, *, comparison=None):
         raise AuditInputError("runs: provide at least one prediction run")
     reports, names, remaining, total=[],set(),MAX_PAIRS,0
     truth_counts=None
+    modes=(subset[0],) if subset is not None else ("class_first","class_agnostic")
     for i,row in enumerate(runs):
         key=f"runs[{i}]"
         r=_obj(row,key)
@@ -333,7 +344,7 @@ def _audit(payload, selection=None, *, comparison=None):
         if total>MAX_TOTAL_PREDICTIONS:
             raise AuditInputError(f"total prediction limit {MAX_TOTAL_PREDICTIONS} exceeded")
         preds=[p for p in _parse_boxes(items,fmt,images,key+".predictions",True) if p.score>=conf]
-        if comparison is not None and name not in comparison[1]:
+        if subset is not None and name not in subset[1]:
             # Same nominal work counted by _edges, after all rows have been
             # parsed and confidence filtered and before the next run's checks.
             if truth_counts is None:
@@ -346,15 +357,14 @@ def _audit(payload, selection=None, *, comparison=None):
         preds.sort(key=lambda p:(-p.score,p.image,p.id))
         f,b,n=_edges(truth,preds,remaining)
         remaining-=n
-        if comparison is not None:
-            mode=comparison[0]
-            reports.append(dict(name=name,rules={mode:_calc(truth,preds,f,b,iou,mode)}))
-            continue
         capture_rule, capture = None, None
         if selection is not None and (targets := selection[1].get(name)):
             capture_rule, capture = selection[0], (name, targets, selection[2])
         rules={mode:_calc(truth,preds,f,b,iou,mode,capture if mode==capture_rule else None)
-               for mode in ("class_first","class_agnostic")}
+               for mode in modes}
+        if subset is not None:
+            reports.append(dict(name=name,rules=rules))
+            continue
         delta={k:rules["class_first"]["counts"][k]-rules["class_agnostic"]["counts"][k] for k in ("tp","fp","fn")}
         reports.append(dict(name=name,predictions_total=len(items),predictions_kept=len(preds),rules=rules,
                             class_first_minus_class_agnostic=delta))

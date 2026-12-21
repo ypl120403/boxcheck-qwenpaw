@@ -96,11 +96,13 @@ class TestWrongClassEvidenceLabels(unittest.TestCase):
                            dict(correct_class=True),dict(correct_class=1),dict(correct_class="false")):
             with self.subTest(alteration=alteration):
                 altered={selected:(dict(row,**alteration),owner)}
-                with patch.object(boxcheck_evidence,"audit_selected_predictions",return_value=(report,altered)):
+                with (patch.object(boxcheck_evidence,"audit_selected_predictions",return_value=(report,altered)),
+                      patch.object(boxcheck_evidence,"_audit_explain_subset",return_value=(report,altered))):
                     with self.assertRaises(boxcheck_evidence.EvidenceError) as failure:
                         boxcheck_evidence.resolve(payload,request("class_first",[selected]))
                 self.assertEqual(failure.exception.code,"EVIDENCE_UNAVAILABLE")
         exact={selected:(dict(row,correct_class=False),owner)}
-        with patch.object(boxcheck_evidence,"audit_selected_predictions",return_value=(report,exact)):
+        with (patch.object(boxcheck_evidence,"audit_selected_predictions",return_value=(report,exact)),
+              patch.object(boxcheck_evidence,"_audit_explain_subset",return_value=(report,exact))):
             result=boxcheck_evidence.resolve(payload,request("class_first",[selected]))
         self.assertEqual(result["frames"][0]["reason"],expected_reason("B"))

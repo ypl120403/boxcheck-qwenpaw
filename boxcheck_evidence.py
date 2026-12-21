@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import sys
 
-from yolo_audit import AuditInputError, MAX_EVIDENCE_SELECTIONS, _audit_compare_subset, audit, audit_selected_predictions
+from yolo_audit import (AuditInputError, MAX_EVIDENCE_SELECTIONS, _audit_compare_subset,
+                        _audit_explain_subset, audit, audit_selected_predictions)
 
 METRICS = ("tp", "fp", "fn")
 RULES = ("class_first", "class_agnostic")
@@ -123,7 +124,10 @@ def resolve(payload, request):
             raise ValueError("case exceeds maximum size")
         if action == "explain":
             keys = [(row["run"], row["image_id"], row["prediction_id"]) for row in selections]
-            report, evidence = audit_selected_predictions(payload, rule, keys)
+            if isinstance(payload["runs"], list) and len({key[0] for key in keys}) < len(payload["runs"]):
+                report, evidence = _audit_explain_subset(payload, rule, keys)
+            else:
+                report, evidence = audit_selected_predictions(payload, rule, keys)
         elif isinstance(payload["runs"], list) and len(selections) < len(payload["runs"]):
             report = _audit_compare_subset(payload, rule, selections)
         else:
