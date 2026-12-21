@@ -41,8 +41,19 @@ def _host_version():
     return "unknown"
 
 
+def _load_without_duplicates(text, phase):
+    def unique_object(pairs):
+        obj={}
+        for key,value in pairs:
+            if key in obj:
+                raise RuntimeError(f"{phase}: duplicate JSON field")
+            obj[key]=value
+        return obj
+    return json.loads(text,object_pairs_hook=unique_object)
+
+
 async def verify(payload_path, plugin_path):
-    payload=json.loads(payload_path.read_text(encoding="utf-8"))
+    payload=_load_without_duplicates(payload_path.read_text(encoding="utf-8"),"payload JSON")
     expected=audit(payload)
     with tempfile.TemporaryDirectory(prefix="boxcheck-coco8-") as root:
         async with PluginTestHost(Path(root)) as host:
@@ -50,7 +61,7 @@ async def verify(payload_path, plugin_path):
             response=await host.call_tool("boxcheck_audit",{"payload":payload})
             if response.is_error:
                 raise RuntimeError(f"plugin returned error: {response.content}")
-            body=json.loads(response.content[0].text)
+            body=_load_without_duplicates(response.content[0].text,"host response JSON")
             if not _same_audit(body["report"],expected):
                 raise RuntimeError("Host result differs from offline calculation")
             print(json.dumps({"same_as_offline":True,"tool":"boxcheck_audit","images":len(payload["images"]),
