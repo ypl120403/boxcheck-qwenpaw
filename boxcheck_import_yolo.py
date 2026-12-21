@@ -5,8 +5,10 @@ This is an offline converter, not a QwenPaw tool or a model runner.
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 from payload_output import open_new_payload
@@ -60,13 +62,22 @@ class _InputBudget:
     def __init__(self):
         self.remaining = MAX_INPUT_BYTES
 
-    def read(self, path, field, *, missing_hint):
+    def read(self, path, field, *, missing_hint, seen_files=None):
         try:
             if not path.is_file():
                 if not path.exists():
                     raise YoloImportError(f"{field}: missing file; {missing_hint}")
                 raise YoloImportError(f"{field}: expected a regular file")
             with path.open("rb") as src:
+                if seen_files is not None:
+                    info = os.fstat(src.fileno())
+                    # Inspect the object actually read, not a second path lookup.
+                    # A platform without a usable inode still has the path guard.
+                    if info.st_ino and stat.S_ISREG(info.st_mode):
+                        identity = (info.st_dev, info.st_ino)
+                        if identity in seen_files:
+                            raise YoloImportError(f"{field}: multiple images reference the same physical label file")
+                        seen_files.add(identity)
                 data = src.read(self.remaining + 1)
         except OSError as exc:
             raise YoloImportError(f"{field}: cannot read file ({exc.strerror or type(exc).__name__})") from None
@@ -208,14 +219,14 @@ def _parse_row(words, label, image, line, loc, classes, prediction, strict_edges
 
 def _read_dir(root, role, images, label_parts, classes, budget, repairs, *,
               prediction, strict_edges, total_before=0):
-    out, used = [], set()
+    out, used, seen_files = [], set(), set()
     for i, (parts, image) in enumerate(zip(label_parts, images), 1):
         field = f"{role}/{('/'.join(parts))}"
         path = _in_root(root, parts, field)
         if path in used:
             raise YoloImportError(f"{field}: multiple images resolve to the same label file")
         used.add(path)
-        text = budget.read(path, field,
+        text = budget.read(path, field, seen_files=seen_files,
                            missing_hint="use an explicitly empty TXT only after confirming zero boxes for this image")
         for j, line in enumerate(text.splitlines(), 1):
             if not line.strip():
