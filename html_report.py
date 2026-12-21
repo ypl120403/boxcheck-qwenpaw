@@ -126,11 +126,17 @@ def render_report(payload,result):
   parts.append(tbl(('匹配规则','正确 TP','误报 FP','漏检 FN','精确率','召回率'),[(name,r['counts']['tp'],r['counts']['fp'],r['counts']['fn'],pct(r['metrics']['precision']),pct(r['metrics']['recall'])) for (_,name),r in zip(RULES,(a,b))]))
   def mapping(rule):
    return {(e["image_id"],e["prediction_id"]):(e.get("ground_truth_id"), "正确" if e.get("correct_class") else "错类") for e in rule['diagnostics']['matches']}
-  am,bm=mapping(a),mapping(b);changes=[]
+  am,bm=mapping(a),mapping(b);changes=[];uncertain=[]
+  a_cut,b_cut=(r['diagnostics'].get('omitted',{}).get('matches',0)>0 for r in (a,b))
+  def txt(match,cut):
+   if match is None:return "配对明细已截断，无法确认" if cut else "无配对记录"
+   return str(match[0])+" · "+match[1]
   for key in sorted(set(am)|set(bm)):
-   if am.get(key)!=bm.get(key):
-    def txt(v):return "无配对记录" if v is None else str(v[0])+" · "+v[1]
-    changes.append((key[0],key[1],txt(am.get(key)),txt(bm.get(key))))
+   left,right=am.get(key),bm.get(key)
+   if left!=right:
+    target=uncertain if (left is None and a_cut) or (right is None and b_cut) else changes
+    target.append((key[0],key[1],txt(left,a_cut),txt(right,b_cut)))
+  changes.extend(uncertain)
   parts.append('<h3>同一预测，换规则后</h3>')
   if changes:parts.append(tbl(('图像','预测 ID','类别优先','不看类别'),changes[:80]))
   else:parts.append('<p class="muted">在已返回的配对明细内，没有观察到匹配对象或类别判定变化。</p>')
