@@ -228,6 +228,12 @@ def _read_dir(root, role, images, label_parts, classes, budget, repairs, *,
         used.add(path)
         text = budget.read(path, field, seen_files=seen_files,
                            missing_hint="use an explicitly empty TXT only after confirming zero boxes for this image")
+        # Skip building a line list only for long, explicitly blank files
+        # with evidence of many lines, not a single giant padded line.
+        if len(text) >= 4096:
+            head = text[:64]
+            if head.isspace() and head.count("\n") >= 2 and text[-64:].isspace() and text.isspace():
+                continue
         for j, line in enumerate(text.splitlines(), 1):
             if not line.strip():
                 continue
