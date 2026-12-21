@@ -10,6 +10,7 @@ import tempfile
 from yolo_audit import audit, AuditInputError
 from html_report import load_unique_json, protect_report_source, render_report
 ROOT = Path(__file__).resolve().parent
+INPUT_BYTE_LIMIT = 12_000_000
 
 def _write_reports(*reports):
     # Do not replace either report until both temporaries have been written
@@ -48,11 +49,11 @@ def main():
     try:
         audit_path, report_path = args.out/'audit.json', args.out/'report.html'
         input_stat = args.input.stat()
-        if input_stat.st_size>12_000_000: raise ValueError('input larger than 12 MB')
+        if input_stat.st_size>INPUT_BYTE_LIMIT: raise ValueError('input larger than 12 MB')
         protect_report_source(args.input, input_stat, audit_path, report_path,
                               hint="choose a different --out directory")
         _check_report_targets(audit_path, report_path)
-        data=load_unique_json(args.input)
+        data=load_unique_json(args.input, byte_limit=INPUT_BYTE_LIMIT, size_hint=input_stat.st_size)
         result=audit(data)
         html=render_report(data,result)
         serialized=json.dumps(result,indent=2,ensure_ascii=False,allow_nan=False)+'\n'

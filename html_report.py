@@ -1,5 +1,6 @@
 """Deterministic standalone HTML viewer for the BoxCheck audit JSON. Python 3.8+, stdlib only."""
 import argparse, html, json, math, os
+from io import IncrementalNewlineDecoder
 from pathlib import Path
 from collections import defaultdict
 
@@ -106,7 +107,33 @@ def render_report(payload,result):
   parts.append('</section>')
  parts.append('<footer>BOXCHECK · LOCAL REPORT / 选择另一种规则或展开框级记录，无需网络。</footer></main></body></html>')
  return ''.join(parts)
-def load_unique_json(path):
+def _bounded_json_text(path, byte_limit, size_hint):
+ limit=byte_limit+1
+ first=min(limit,size_hint+1) if size_hint is not None else limit
+ with Path(path).open("rb") as stream:
+  raw=stream.read(first)
+  if len(raw)==first and first<limit:
+   # The initial stat controls allocation, not which bytes are accepted.
+   tail=stream.read(limit-first)
+   if len(raw)+len(tail)>byte_limit:
+    raise ValueError("input larger than 12 MB")
+   raw+=tail
+   del tail
+ if len(raw)>byte_limit:
+  raise ValueError("input larger than 12 MB")
+ # Avoid both the BOM-slice copy and retaining raw during JSON parsing.
+ if raw in (b"\xef",b"\xef\xbb"):
+  # The prior incremental UTF-8-sig reader treats a partial BOM at EOF as empty.
+  text=""
+ else:
+  text=str(memoryview(raw)[3:],"utf-8") if raw.startswith(b"\xef\xbb\xbf") else raw.decode("utf-8")
+ del raw
+ if "\r" in text:
+  text=IncrementalNewlineDecoder(None,True).decode(text,final=True)
+ return text
+
+
+def load_unique_json(path, *, byte_limit=None, size_hint=None):
  """Read UTF-8 JSON without repeated fields or nonstandard number literals."""
  def unique_object(pairs):
   obj={}
@@ -119,6 +146,9 @@ def load_unique_json(path):
  def reject_constant(_):
   raise ValueError("non-finite JSON literal")
 
+ if byte_limit is not None:
+  return json.loads(_bounded_json_text(path,byte_limit,size_hint),
+                    object_pairs_hook=unique_object,parse_constant=reject_constant)
  with Path(path).open(encoding='utf-8-sig') as stream:
   return json.load(stream,object_pairs_hook=unique_object,parse_constant=reject_constant)
 
