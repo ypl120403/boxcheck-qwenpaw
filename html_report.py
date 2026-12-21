@@ -1,0 +1,106 @@
+"""Deterministic standalone HTML viewer for the BoxCheck audit JSON. Python 3.8+, stdlib only."""
+import argparse, html, json, math
+from pathlib import Path
+from collections import defaultdict
+
+RULES=(("class_first","类别优先"),("class_agnostic","不看类别"))
+KINDS={"duplicates":"重复框","no_overlap":"无重叠","wrong_class_matched":"匹配但错类","duplicate":"重复框","wrong_class":"类别错误","wrong_class_overlap":"异类框重合","localization_error":"定位偏差","background":"背景误报","assignment_conflict":"分配冲突","unmatched":"未匹配","miss":"漏检","missed":"漏检","unmatched_gt":"未匹配标注","wrong_class_match":"类别不符"}
+def h(x):return html.escape(str(x),quote=True)
+def n(x):
+ try:
+  f=float(x);return format(f,'.8g') if math.isfinite(f) else "0"
+ except (ValueError,TypeError):return "0"
+def pct(x):return "—" if x is None else f"{float(x)*100:.1f}%"
+def idx(rows):return {(r.get("image_id"),r.get("id")):r for r in rows}
+def kind(x):return KINDS.get(x,x if x else "—")
+def tbl(head,rows):
+ return '<div class="scroll"><table><thead><tr>'+''.join('<th>'+h(x)+'</th>' for x in head)+'</tr></thead><tbody>'+''.join('<tr>'+''.join('<td>'+h(x)+'</td>' for x in row)+'</tr>' for row in rows)+'</tbody></table></div>'
+CSS="""
+:root{color-scheme:dark;--bg:#081416;--panel:#112225;--edge:#284045;--muted:#a9bec0;--fg:#edf8f6;--mint:#77f4ce;--sky:#72b8ff;--gold:#ffbb72;font:15px/1.6 'Segoe UI','Microsoft YaHei',system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 82% 0,#173a40 0,transparent 36%),var(--bg);color:var(--fg)}main{max-width:1080px;padding:28px 26px 80px;margin:auto}a{color:var(--mint)}header{padding:28px 0 20px;border-bottom:1px solid var(--edge)}.kicker{font:600 .72rem/1.4 Consolas,monospace;letter-spacing:.16em;color:var(--mint)}h1{font-size:clamp(2rem,5vw,3.5rem);line-height:1.12;letter-spacing:-.04em;margin:14px 0}h2{font-size:1.5rem;margin:20px 0 8px}h3{font-size:1.05rem;margin:10px 0}p{margin:8px 0}.muted,small{color:var(--muted)}.note{background:#152d31;border-left:3px solid var(--mint);padding:11px 14px;border-radius:4px}.run{margin-top:32px}.rule{margin:14px 0;padding:0 16px 14px;background:var(--panel);border:1px solid var(--edge);border-radius:14px}.rule>summary{padding:16px 0 3px;cursor:pointer;font-weight:700;color:var(--fg)}.cards{display:flex;gap:8px;flex-wrap:wrap;margin:11px 0 4px}.metric{min-width:91px;padding:9px 13px;background:#0c1b1e;border:1px solid var(--edge);border-radius:8px}.metric em{display:block;font:600 1.35rem/1.4 Consolas,monospace;color:var(--mint)}.metric small{font-size:.78rem}.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px;margin:12px 0}.frame{min-width:0;overflow:hidden;border:1px solid var(--edge);border-radius:8px;background:#091719}.frame .cap{padding:7px 10px;border-bottom:1px solid var(--edge);font:12px/1.5 Consolas,monospace;overflow-wrap:anywhere}.frame svg{display:block;width:100%;height:200px}.scroll{overflow:auto;margin:8px 0}table{width:100%;border-collapse:collapse;font-size:.85rem}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}th{color:var(--muted);font-weight:500;white-space:nowrap}td:last-child{font-variant-numeric:tabular-nums}summary{cursor:pointer}summary:focus-visible,a:focus-visible{outline:2px solid var(--gold)}.legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:.82rem}.dot{font-size:1.2em}.yes{color:var(--mint)}.pred{color:var(--sky)}.warn{color:var(--gold)}.neutral{color:#b3a2ce}footer{border-top:1px solid var(--edge);margin-top:32px;padding-top:10px;font-size:.8rem;color:var(--muted)}@media(max-width:550px){main{padding:12px 12px 45px}.rule{padding:0 10px 10px}.metric{min-width:67px;padding:5px 8px}}@media print{:root{color-scheme:light}body{background:white;color:black}.rule,.metric,.note{color:black;background:white;border-color:#9aa}.frame{-webkit-print-color-adjust:exact;print-color-adjust:exact}.metric em,.kicker{color:#087657}.frame .cap{color:white}details{break-inside:avoid}}
+"""
+def _box(entry,fmt,width,height):
+ a,b,c,d=map(float,entry['bbox'])
+ if fmt=='coco_xywh':return a,b,c,d
+ if fmt=='yolo_cxcywh':return (a-c/2)*width,(b-d/2)*height,c*width,d*height
+ return None
+def _graphic(im,gt,preds,gfmt,pfmt,states,gs,floor):
+ w,ht=im["width"],im["height"]
+ label=f'{im["id"]} · {w} × {ht}'
+ elems=['<div class="frame"><div class="cap">'+h(label)+'</div><svg aria-label="'+h(label)+'" role="img" viewBox="0 0 '+n(w)+' '+n(ht)+'" preserveAspectRatio="xMidYMid meet">','<title>'+h(label)+'</title>']
+ total=len(gt)+sum(float(p.get("score",1))>=floor for p in preds);limit=120
+ shown=0
+ for pred,items,fmt in [(False,gt,gfmt),(True,preds,pfmt)]:
+  for item in items:
+   if shown>=limit:break
+   if pred and float(item.get("score",1))<floor:continue
+   box=_box(item,fmt,w,ht)
+   if not box:continue
+   x,y,bw,bh=box; key=(im["id"],item["id"]); state=states.get(key,"未列出") if pred else gs.get(key,"标注")
+   col=("#72b8ff" if state=="匹配正确" else "#b3a2ce" if state=="未列出" else "#ffbb72") if pred else "#77f4ce"
+   tag=f'{"预测" if pred else "标注"} {item["id"]} · {item["label"]} · {state}'
+   dash=' stroke-dasharray="5 4"' if pred else ''
+   elems.append('<rect fill="none" vector-effect="non-scaling-stroke" stroke-width="2.2" stroke="'+col+'"'+dash+' x="'+n(x)+'" y="'+n(y)+'" width="'+n(bw)+'" height="'+n(bh)+'"><title>'+h(tag)+'</title></rect>');shown+=1
+ elems.append('</svg>')
+ if total>limit:elems.append('<small>仅绘制本图前 '+str(limit)+' 个框；请查原始数据。</small>')
+ return ''.join(elems)+'</div>'
+def render_report(payload,result):
+ """Build a UTF-8 standalone report. Never contacts hosts or embeds source images."""
+ parts=['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>框检 · 检测审计报告</title><style>'+CSS+'</style><body><main><header><div class="kicker">BOXCHECK / DETECTION AUDIT</div><h1>框检 · 检测审计报告</h1><p>沿着一次预测，查看它和哪个标注匹配，以及判定为什么改变。</p><small>本地离线报告 · 框位置来自输入坐标，不包含原图 · 不使用模型重新判分</small></header>']
+ th=result.get("iou_threshold",payload.get("iou_threshold",.5));floor=result.get("confidence_threshold",payload.get("confidence_threshold",0))
+ imgs=payload["images"]; imlook={i['id']:i for i in imgs}; gt=defaultdict(list)
+ for row in payload['ground_truth']:gt[row['image_id']].append(row)
+ parts.append(f'<p class="note">输入 {len(imgs)} 张图，{len(payload["ground_truth"])} 个标注，{len(result["runs"])} 组预测。IoU 阈值 {h(th)}，置信度阈值 {h(floor)}。下列数字是固定阈值诊断，不是 mAP。</p>')
+ inruns={q['name']:q for q in payload["runs"]}
+ for k,run in enumerate(result["runs"],1):
+  ir=inruns[run['name']];pred=defaultdict(list)
+  for row in ir['predictions']:pred[row['image_id']].append(row)
+  parts.append('<section class="run"><div class="kicker">RUN / '+str(k).zfill(2)+'</div><h2>'+h(run['name'])+'</h2>')
+  a,b=(run['rules'][r] for r,_ in RULES)
+  parts.append(tbl(('匹配规则','正确 TP','误报 FP','漏检 FN','精确率','召回率'),[(name,r['counts']['tp'],r['counts']['fp'],r['counts']['fn'],pct(r['metrics']['precision']),pct(r['metrics']['recall'])) for (_,name),r in zip(RULES,(a,b))]))
+  def mapping(rule):
+   return {(e["image_id"],e["prediction_id"]):(e.get("ground_truth_id"), "正确" if e.get("correct_class") else "错类") for e in rule['diagnostics']['matches']}
+  am,bm=mapping(a),mapping(b);changes=[]
+  for key in sorted(set(am)|set(bm)):
+   if am.get(key)!=bm.get(key):
+    def txt(v):return "无配对记录" if v is None else str(v[0])+" · "+v[1]
+    changes.append((key[0],key[1],txt(am.get(key)),txt(bm.get(key))))
+  parts.append('<h3>同一预测，换规则后</h3>')
+  if changes:parts.append(tbl(('图像','预测 ID','类别优先','不看类别'),changes[:80]))
+  else:parts.append('<p class="muted">在已返回的配对明细内，没有观察到匹配对象或类别判定变化。</p>')
+  if any(any(x.get('diagnostics',{}).get('omitted',{}).values()) for x in (a,b)):parts.append('<small>原始明细被截断：此比较仅供定位可见样本，“无配对记录”不等于没有配对。</small>')
+  if len(changes)>80:parts.append('<small>变化列表仅展示前 80 条。</small>')
+  for i,(rule_key,name) in enumerate(RULES):
+   rule=run['rules'][rule_key];dg=rule['diagnostics'];c=rule['counts'];m=rule['metrics']
+   parts.append('<details class="rule"'+(' open' if not i else '')+'><summary>'+h(name)+' · 查看框与明细</summary>')
+   parts.append('<p class="muted">'+('优先同类的未配对标注；此页展示核心返回的实际配对。' if not i else '先按空间重叠配对，再检查类别。错类配对不等于正确检出。')+'</p><div class="cards">')
+   for cap,val in [('正确 TP',c.get('tp',0)),('误报 FP',c.get('fp',0)),('漏检 FN',c.get('fn',0)),('F1',pct(m.get('f1')))]:parts.append('<div class="metric"><small>'+cap+'</small><em>'+h(val)+'</em></div>')
+   parts.append('</div><h3>坐标视图</h3><div class="legend"><span class="yes">━ 实线：标注</span><span class="pred">┄ 虚线：正确预测</span><span class="warn">┄ 虚线：可见错例</span><span class="neutral">┄ 虚线：未列明细</span></div>')
+   states,gs,rows={}, {},[]; errored=set()
+   for e in dg['matches']:
+    im,p,g=e['image_id'],e['prediction_id'],e['ground_truth_id'];s='匹配正确' if e.get('correct_class') else '匹配但错类'
+    states[im,p]=s;gs[im,g]=s
+    if not e.get('correct_class'):errored.add(im)
+    rows.append((im,s,p,g,e.get('prediction_label','—'),e.get('ground_truth_label','—'),n(e['iou'])))
+   for typ,ls in [('误报',dg['false_positives']),('漏检',dg['misses'])]:
+    for e in ls:
+     im=e['image_id'];p=e.get('prediction_id');g=e.get('ground_truth_id');s=typ+' · '+str(kind(e.get('kind')));errored.add(im)
+     if typ=='误报' and p is not None:states[im,p]=s
+     if typ=='漏检' and g is not None:gs[im,g]=s
+     rows.append((im,s,p or '—',g or '—',e.get('prediction_label','—'),e.get('ground_truth_label','—'),n(e['iou']) if e.get('iou') is not None else '—'))
+   ids=sorted(imlook,key=lambda f:(f not in errored,f))[:12]
+   parts.append('<div class="gallery">'+''.join(_graphic(imlook[im],gt[im],pred[im],payload['ground_truth_format'],ir['format'],states,gs,float(floor)) for im in ids)+'</div>')
+   if len(imlook)>12:parts.append('<small>最多展示 12 张，已知错例优先。</small>')
+   parts.append('<details><summary>框级记录 · '+str(len(rows))+' 条可见记录</summary>')
+   if rows:parts.append(tbl(('图像','诊断','预测 ID','标注 ID','预测类','真实类','IoU'),sorted(rows,key=lambda row:(row[1]=='匹配正确',str(row[0]),str(row[2])))[:120]))
+   else:parts.append('<p class="muted">此项没有明细。</p>')
+   parts.append('<small>最多展示 120 行。核心明细省略：'+h(sum(dg.get('omitted',{}).values()))+' 条。总数与指标始终取自完整核心计算。</small></details></details>')
+  parts.append('</section>')
+ parts.append('<footer>BOXCHECK · LOCAL REPORT / 选择另一种规则或展开框级记录，无需网络。</footer></main></body></html>')
+ return ''.join(parts)
+def main():
+ parser=argparse.ArgumentParser(description="把框检输入与输出渲染为离线报告")
+ parser.add_argument('payload');parser.add_argument('result');parser.add_argument('output')
+ a=parser.parse_args()
+ def read(p):return json.loads(Path(p).read_text(encoding='utf-8-sig'))
+ Path(a.output).write_text(render_report(read(a.payload),read(a.result)),encoding='utf-8')
+if __name__=='__main__':main()

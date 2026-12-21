@@ -1,0 +1,15 @@
+{
+  "id": "boxcheck-audit",
+  "name": "框检 BoxCheck",
+  "version": "0.1.0",
+  "description": "结构化目标检测预测诊断：固定阈值、可复算、离线核心。",
+  "entry": {
+    "backend": "plugin.py"
+  },
+  "sdk": {
+    "version": "1.0.0",
+    "capabilities": [
+      "tools"
+    ]
+  }
+}
