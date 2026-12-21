@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 from yolo_audit import audit, AuditInputError
@@ -21,6 +22,19 @@ def write_atomic(path, text):
     finally:
         Path(tmp).unlink(missing_ok=True)
 
+def _check_report_targets(*targets):
+    # Preview both fixed destinations before any output is replaced. This
+    # checks known path types, not whether two separate writes will succeed.
+    for target in targets:
+        try:
+            mode = target.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        # os.replace updates the destination entry, not a symlink's target.
+        if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+            raise ValueError(f"output target {target.name} is not a regular file or symbolic link")
+
+
 def main():
     p=argparse.ArgumentParser(description="BoxAudit: deterministic offline detection diagnostics.")
     p.add_argument('--input',type=Path,default=ROOT/'examples'/'demo.json',help='Input contract JSON; default: built-in synthetic experiment')
@@ -32,6 +46,7 @@ def main():
         if input_stat.st_size>12_000_000: raise ValueError('input larger than 12 MB')
         protect_report_source(args.input, input_stat, audit_path, report_path,
                               hint="choose a different --out directory")
+        _check_report_targets(audit_path, report_path)
         data=load_unique_json(args.input)
         result=audit(data)
         html=render_report(data,result)
