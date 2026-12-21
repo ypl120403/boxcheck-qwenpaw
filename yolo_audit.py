@@ -42,7 +42,8 @@ def _rows(x, field, max_rows):
 
 
 def _str(x, field):
-    if not isinstance(x, str) or not x or x != x.strip() or len(x) > 120 or any(not c.isprintable() for c in x):
+    if (not isinstance(x, str) or not x or x != x.strip() or len(x) > 120
+            or (not x.isprintable() if type(x) is str else any(not c.isprintable() for c in x))):
         raise AuditInputError(f"{field}: expected a nonempty printable string of up to 120 characters")
     return x
 
