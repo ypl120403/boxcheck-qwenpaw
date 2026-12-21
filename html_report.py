@@ -97,10 +97,35 @@ def render_report(payload,result):
   parts.append('</section>')
  parts.append('<footer>BOXCHECK · LOCAL REPORT / 选择另一种规则或展开框级记录，无需网络。</footer></main></body></html>')
  return ''.join(parts)
+def _same_audit(saved, computed):
+ # JSON formatting and key order are immaterial; bool is not a number here.
+ if isinstance(computed,dict):
+  return (isinstance(saved,dict) and saved.keys()==computed.keys()
+          and all(_same_audit(saved[k],v) for k,v in computed.items()))
+ if isinstance(computed,list):
+  return (isinstance(saved,list) and len(saved)==len(computed)
+          and all(_same_audit(a,b) for a,b in zip(saved,computed)))
+ if type(computed) in (int,float):
+  return type(saved) in (int,float) and saved==computed
+ return type(saved) is type(computed) and saved==computed
+
 def main():
- parser=argparse.ArgumentParser(description="把框检输入与输出渲染为离线报告")
+ import sys
+ from yolo_audit import audit
+ parser=argparse.ArgumentParser(description="复核框检输入和审计结果，再生成离线报告")
  parser.add_argument('payload');parser.add_argument('result');parser.add_argument('output')
  a=parser.parse_args()
  def read(p):return json.loads(Path(p).read_text(encoding='utf-8-sig'))
- Path(a.output).write_text(render_report(read(a.payload),read(a.result)),encoding='utf-8')
-if __name__=='__main__':main()
+ try:
+  payload,saved=read(a.payload),read(a.result)
+  computed=audit(payload)
+  if not _same_audit(saved,computed):
+   raise ValueError("audit result does not match input; regenerate audit.json from this input")
+  report=render_report(payload,computed)
+  Path(a.output).write_text(report,encoding='utf-8')
+ except (ValueError,OSError,RecursionError) as exc:
+  print('REPORT ERROR: '+ascii(str(exc)),file=sys.stderr)
+  return 2
+ return 0
+
+if __name__=='__main__':raise SystemExit(main())
