@@ -24,10 +24,14 @@ def download(directory, asset, open_url=urlopen):
         with NamedTemporaryFile(dir=directory,prefix=".boxcheck-download-",delete=False) as target:
             temp=Path(target.name)
             with open_url(url,timeout=60) as source:
-                for total in range(0,maximum,128*1024):
-                    chunk=source.read(min(128*1024,maximum-total))
+                remaining = maximum
+                while remaining > 0:
+                    chunk = source.read(min(128*1024, remaining))
                     if not chunk:
                         break
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise ValueError(f"{name}: download exceeds its size limit")
                     target.write(chunk)
                 else:
                     if source.read(1):
