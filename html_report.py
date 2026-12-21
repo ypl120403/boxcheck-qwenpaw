@@ -160,7 +160,20 @@ def render_report(payload,result):
      if typ=='误报' and p is not None:states[im,p]=s
      if typ=='漏检' and g is not None:gs[im,g]=s
      rows.append((im,s,p or '—',g or '—',e.get('prediction_label','—'),e.get('ground_truth_label','—'),_diagnostic_iou(e['iou'],machine_threshold) if e.get('iou') is not None else '—'))
-   ids=sorted(imlook,key=lambda f:(f not in errored,f))[:12]
+   ranked=sorted(imlook,key=lambda f:(f not in errored,f))
+   ids=ranked[:12]
+   if len(ranked)>12 and ids[-1] not in errored:
+    # Keep the existing selection unless it would render only empty panels.
+    formats=("coco_xywh","yolo_cxcywh")
+    draw_gt=payload['ground_truth_format'] in formats
+    draw_pred=ir['format'] in formats
+    confidence=float(floor)
+    def has_boxes(im):
+     return ((draw_gt and bool(gt.get(im))) or
+             (draw_pred and any(float(row.get("score",1))>=confidence for row in pred.get(im,()))))
+    if not any(has_boxes(im) for im in ids):
+     replacement=next((im for im in ranked[12:] if has_boxes(im)),None)
+     if replacement is not None:ids[-1]=replacement
    parts.append('<div class="gallery">'+''.join(_graphic(imlook[im],gt[im],pred[im],payload['ground_truth_format'],ir['format'],states,gs,float(floor),dg) for im in ids)+'</div>')
    if len(imlook)>12:parts.append('<small>最多展示 12 张，已知错例优先。</small>')
    table_limit=120
