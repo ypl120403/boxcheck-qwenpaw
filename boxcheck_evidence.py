@@ -72,7 +72,10 @@ def _frame(raw_runs, image_ids, selected, confidence, evidence):
     if pred is None:
         fail("UNKNOWN_PREDICTION", f"{run_name} / {image_id} 没有预测框 {pred_id}，不会借用另一条路同名的框。")
     if pred["score"] < confidence:
-        fail("EXCLUDED_BY_CONFIDENCE", f"{pred_id} 的置信度低于当前阈值 {confidence:g}，本次没有参评。")
+        threshold_label = f"{confidence:g}"
+        if float(threshold_label) != confidence:
+            threshold_label = repr(confidence)
+        fail("EXCLUDED_BY_CONFIDENCE", f"{pred_id} 的置信度低于当前阈值 {threshold_label}，本次没有参评。")
     entry = evidence.get((run_name, image_id, pred_id))
     if entry is None:
         fail("EVIDENCE_UNAVAILABLE", f"{pred_id} 没有可查的诊断明细；不推断结论。")
