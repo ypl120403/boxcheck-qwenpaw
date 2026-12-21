@@ -126,17 +126,28 @@ def _edges(truth, predictions, budget):
     n = sum(len(by_image.get(p.image, ())) for p in predictions)
     if n > budget:
         raise AuditInputError(f"pair budget {MAX_PAIRS} exceeded across runs")
-    forward, reverse = {}, defaultdict(list)
+    forward, reverse = {}, {}
+    # Predictions arrive in descending score then ID order within each image.
+    # For equal rounded IoU, retaining the first record therefore preserves
+    # the old reverse sort order. Only the two miss-diagnosis winners are used.
     for p in predictions:
         pairs = []
         for g in by_image.get(p.image, ()):
             value=round(_overlap(g,p),IOU_DECIMALS)
             if value > 0:
                 pairs.append((value,g))
-                reverse[g.id].append((value,p))
+                ranked = reverse.get(g.id)
+                if ranked is None:
+                    best = (value,p)
+                    reverse[g.id] = [best, best if p.label == g.label else None]
+                elif value > ranked[0][0]:
+                    best = (value,p)
+                    ranked[0] = best
+                    if p.label == g.label:
+                        ranked[1] = best
+                elif (ranked[1] is None or value > ranked[1][0]) and p.label == g.label:
+                    ranked[1] = (value,p)
         forward[p.id]=sorted(pairs,key=lambda t:(-t[0],t[1].id))
-    for pairs in reverse.values():
-        pairs.sort(key=lambda t:(-t[0],-t[1].score,t[1].id))
     return forward, reverse, n
 
 
@@ -226,12 +237,10 @@ def _calc(truth,preds,edges,reverse,threshold,mode,selection=None):
             continue
         per[g.label]["fn"]+=1
         matched=gp.get(g.id)
-        pairs=reverse.get(g.id,())
-        best=pairs[0] if pairs else None
-        close=next(((v,p) for v,p in pairs if v>=threshold and p.label==g.label), None)
+        best,close=reverse.get(g.id,(None,None))
         if matched:
             kind,ref="wrong_class_matched",(matched[1],matched[0])
-        elif close:
+        elif close and close[0]>=threshold:
             kind,ref="assignment_conflict",close
         elif best and best[0]>=threshold:
             kind,ref="wrong_class_overlap",best
