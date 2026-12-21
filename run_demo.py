@@ -1,5 +1,6 @@
 """Offline BoxAudit runner. Python 3.10+, standard library only."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -10,17 +11,21 @@ from yolo_audit import audit, AuditInputError
 from html_report import load_unique_json, protect_report_source, render_report
 ROOT = Path(__file__).resolve().parent
 
-def write_atomic(path, text):
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode='w',encoding='utf-8',newline='\n', delete=False) as f:
-        tmp=f.name
-        try:
-            f.write(text)
-        except BaseException:
-            f.close(); Path(tmp).unlink(missing_ok=True); raise
-    try:
-        os.replace(tmp, path)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
+def _write_reports(*reports):
+    # Do not replace either report until both temporaries have been written
+    # and closed. The two final replacements are still separate operations.
+    with ExitStack() as cleanup:
+        staged = []
+        for path, text in reports:
+            file = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8",
+                                               newline="\n", delete=False)
+            temp = Path(file.name)
+            cleanup.callback(temp.unlink, missing_ok=True)
+            with file:
+                file.write(text)
+            staged.append((temp, path))
+        for temp, path in staged:
+            os.replace(temp, path)
 
 def _check_report_targets(*targets):
     # Preview both fixed destinations before any output is replaced. This
@@ -52,7 +57,7 @@ def main():
         html=render_report(data,result)
         serialized=json.dumps(result,indent=2,ensure_ascii=False,allow_nan=False)+'\n'
         args.out.mkdir(parents=True,exist_ok=True)
-        write_atomic(audit_path,serialized); write_atomic(report_path,html)
+        _write_reports((audit_path, serialized), (report_path, html))
         print('OK: audit.json and report.html generated.')
         for run in result['runs']:
             n=run['rules']['class_first']['counts']
