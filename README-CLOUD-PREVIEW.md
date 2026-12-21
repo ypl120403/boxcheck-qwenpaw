@@ -37,6 +37,27 @@ python -X utf8 boxcheck_preflight.py --case examples/preview/synthetic-case.json
 预检不会确认人工标注实际正确。输入不合规也会生成 HTML 并以状态码 2 退出。
 加 `--json` 可在本地脚本获取相同判断。这一步不会编辑输入或发送数据。
 
+## 核对一轮对话的结果与耗时（离线）
+
+```text
+python -X utf8 boxcheck_chat_check.py --case examples/preview/synthetic-case.json --sse examples/preview/synthetic-chat.sse --timing examples/preview/synthetic-chat-timing.jsonl --out preview-output/chat-check.json
+```
+
+**公开示例全为合成数据，3 秒是模拟时间，不是模型测速。** 在你自己有权处理的独立测试环境中，
+可以换成同一轮实际采录的 SSE、关联时间和对应输入。程序核对工具调用 ID、数据摘要、阈值、
+计数和最终答复里的两路数值；必须等完整答复，不能拿工具返回时间替代端到端耗时。
+同一记录的时间可以缺省，缺时显示未测，不算通过。只有结构和时序符合预设，
+`machine_pass` 才为真，但这**不等于发版**；工具输出不会请求模型、账号或网络。
+
+- 最终回答请按路径名或 O2O／O2M 分开给出 TP／FP／FN（或明确顺序的三数）。如果格式
+  不足以稳定确认，报告需要复核，而不从任意数字猜答案。
+- `--expect no-tool` 可检查概念问答是否误调用《框检》或编造案例统计；术语是否解释正确
+  仍需复核。
+- 只问具体框用 `--answer frames --expect-frame 原样编号`；同时问数字与框用 `--answer both`，
+  可以重复提供 `--expect-frame`。程序不会强求题目没问的内容；框 ID 出现不证明原因正确。
+- 语义解释、真实来源和浏览器显示需单独验收；不会把导入的日志自称真实。
+  请不要把自己的真实回执、底层记录或图片提交到 GitHub。
+
 ## 云端实测范围
 
 使用隔离的 QwenPaw 2.3.1 Console 和 CPU 上的本地 Qwen3-0.6B：
