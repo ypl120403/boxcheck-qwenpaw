@@ -1,5 +1,6 @@
 """Check an explicitly selected BoxCheck JSON and write a local readiness report."""
 import argparse
+from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
@@ -70,7 +71,8 @@ def inspect_case(path):
                     "请确认这批图片确实没有目标。校验通过不代表框检已验证人工标注的正确性。","warning"))
     return {"status":"ready_with_warning" if warnings else "ready","issues":warnings,
             "summary":{"images":len(data["images"]),"ground_truth":len(data["ground_truth"]),
-                       "prediction_runs":len(data["runs"])},"input_sha256":checked.digest}
+                       "prediction_runs":len(data["runs"])},"input_sha256":checked.digest,
+            "source_file_sha256":sha256(encoded).hexdigest()}
 
 
 def render_check(report):
@@ -84,8 +86,12 @@ def render_check(report):
     numbers=""
     if summary is not None:
         numbers=(f"<p>图片记录 {summary['images']} 条 · 人工标注 {summary['ground_truth']} 条 ·"
-                 f" 模型预测 {summary['prediction_runs']} 组。</p><p><small>输入 SHA-256："
+                 f" 模型预测 {summary['prediction_runs']} 组。</p>"
+                 f"<p><small>规范化 JSON SHA-256（框检内容标识）："
                  f"<code>{report['input_sha256']}</code></small></p>")
+        if "source_file_sha256" in report:
+            numbers+=(f"<p><small>原始文件字节 SHA-256（含空白与 BOM）："
+                      f"<code>{report['source_file_sha256']}</code></small></p>")
     return page("框检 · 输入预检",
                 "<p class='intro'>只检查输入能否进行框检，不显示检测成绩；未调用模型，也未发送任何数据。</p>"
                 "<section><h2>"+escape(title)+"</h2>"+numbers+("<ul>"+messages+"</ul>" if messages else "")+
