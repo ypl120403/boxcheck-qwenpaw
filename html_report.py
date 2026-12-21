@@ -10,6 +10,14 @@ def n(x):
  try:
   f=float(x);return format(f,'.8g') if math.isfinite(f) else "0"
  except (ValueError,TypeError):return "0"
+def _diagnostic_iou(value, threshold):
+ short=n(value)
+ # Equality is accepted by both matching rules. Keep short display unless
+ # it would put the value on the wrong side of this inclusive comparison.
+ if isinstance(value,(int,float)) and isinstance(threshold,(int,float)) and math.isfinite(value):
+  if (float(short)>=threshold) != (value>=threshold):
+   return repr(value)
+ return short
 def pct(x):return "—" if x is None else f"{float(x)*100:.1f}%"
 def idx(rows):return {(r.get("image_id"),r.get("id")):r for r in rows}
 def kind(x):return KINDS.get(x,x if x else "—")
@@ -47,6 +55,7 @@ def render_report(payload,result):
  """Build a UTF-8 standalone report. Never contacts hosts or embeds source images."""
  parts=['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>框检 · 检测审计报告</title><style>'+CSS+'</style><body><main><header><div class="kicker">BOXCHECK / DETECTION AUDIT</div><h1>框检 · 检测审计报告</h1><p>沿着一次预测，查看它和哪个标注匹配，以及判定为什么改变。</p><small>本地离线报告 · 框位置来自输入坐标，不包含原图 · 不使用模型重新判分</small></header>']
  th=result.get("iou_threshold",payload.get("iou_threshold",.5));floor=result.get("confidence_threshold",payload.get("confidence_threshold",0))
+ machine_threshold=result.get("iou_threshold")
  imgs=payload["images"]; imlook={i['id']:i for i in imgs}; gt=defaultdict(list)
  for row in payload['ground_truth']:gt[row['image_id']].append(row)
  parts.append(f'<p class="note">输入 {len(imgs)} 张图，{len(payload["ground_truth"])} 个标注，{len(result["runs"])} 组预测。IoU 阈值 {h(th)}，置信度阈值 {h(floor)}。下列数字是固定阈值诊断，不是 mAP。</p>')
@@ -80,13 +89,13 @@ def render_report(payload,result):
     im,p,g=e['image_id'],e['prediction_id'],e['ground_truth_id'];s='匹配正确' if e.get('correct_class') else '匹配但错类'
     states[im,p]=s;gs[im,g]=s
     if not e.get('correct_class'):errored.add(im)
-    rows.append((im,s,p,g,e.get('prediction_label','—'),e.get('ground_truth_label','—'),n(e['iou'])))
+    rows.append((im,s,p,g,e.get('prediction_label','—'),e.get('ground_truth_label','—'),_diagnostic_iou(e['iou'],machine_threshold)))
    for typ,ls in [('误报',dg['false_positives']),('漏检',dg['misses'])]:
     for e in ls:
      im=e['image_id'];p=e.get('prediction_id');g=e.get('ground_truth_id');s=typ+' · '+str(kind(e.get('kind')));errored.add(im)
      if typ=='误报' and p is not None:states[im,p]=s
      if typ=='漏检' and g is not None:gs[im,g]=s
-     rows.append((im,s,p or '—',g or '—',e.get('prediction_label','—'),e.get('ground_truth_label','—'),n(e['iou']) if e.get('iou') is not None else '—'))
+     rows.append((im,s,p or '—',g or '—',e.get('prediction_label','—'),e.get('ground_truth_label','—'),_diagnostic_iou(e['iou'],machine_threshold) if e.get('iou') is not None else '—'))
    ids=sorted(imlook,key=lambda f:(f not in errored,f))[:12]
    parts.append('<div class="gallery">'+''.join(_graphic(imlook[im],gt[im],pred[im],payload['ground_truth_format'],ir['format'],states,gs,float(floor)) for im in ids)+'</div>')
    if len(imlook)>12:parts.append('<small>最多展示 12 张，已知错例优先。</small>')
