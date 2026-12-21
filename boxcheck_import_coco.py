@@ -151,17 +151,28 @@ def _nonfinite(_):
     raise ValueError("non-finite JSON literal")
 
 
-def _read(path, remaining):
+def _read(path, remaining, source):
     try:
         with Path(path).open("rb") as f:
             raw=f.read(remaining+1)
         if len(raw) > remaining:
-            _fail("INPUT_LIMIT", f"combined JSON input exceeds {JSON_BUDGET // 1024 // 1024} MiB")
+            _fail("INPUT_LIMIT", f"{source}: combined JSON input exceeds {JSON_BUDGET // 1024 // 1024} MiB")
         return json.loads(raw.decode("utf-8-sig"),object_pairs_hook=_object,parse_constant=_nonfinite),remaining-len(raw)
     except CocoImportError:
         raise
-    except (OSError, ValueError, RecursionError) as exc:
-        raise CocoImportError("CANNOT_READ_JSON", f"could not read explicitly selected JSON: {exc}") from exc
+    except OSError as exc:
+        # A filesystem error's string can contain the selected private path.
+        if isinstance(exc, FileNotFoundError):
+            detail = "file not found"
+        elif isinstance(exc, IsADirectoryError):
+            detail = "expected a regular file, not a directory"
+        elif isinstance(exc, PermissionError):
+            detail = "permission denied"
+        else:
+            detail = "file could not be read"
+        raise CocoImportError("CANNOT_READ_JSON", f"could not read explicitly selected JSON ({source}): {detail}") from exc
+    except (ValueError, RecursionError) as exc:
+        raise CocoImportError("CANNOT_READ_JSON", f"could not read explicitly selected JSON ({source}): {exc}") from exc
 
 
 def _format(data):
@@ -181,10 +192,10 @@ def main(argv=None):
         names=[name for name,_ in args.result]
         if not 1 <= len(names) <= MAX_RUNS or len(set(names)) != len(names):
             _fail("INVALID_RESULTS", "use 1–8 unique result names")
-        truth,budget = _read(args.gt,JSON_BUDGET)
+        truth,budget = _read(args.gt,JSON_BUDGET,"--gt")
         runs = {}
         for name,path in args.result:
-            runs[name],budget = _read(path,budget)
+            runs[name],budget = _read(path,budget,f"--result {name[:120]!r}")
         x,report = _convert_and_audit(truth,runs,args.iou_threshold,args.confidence_threshold)
         if args.payload_out:
             try:
