@@ -61,7 +61,7 @@ def _request_shape(request):
     return action, request["rule"], values
 
 
-def _frame(raw_runs, image_ids, selected, confidence, evidence):
+def _frame(raw_runs, image_ids, selected, confidence, evidence, ground_truth):
     run_name, image_id, pred_id = (selected[k] for k in ("run","image_id","prediction_id"))
     if run_name not in raw_runs:
         fail("UNKNOWN_RUN", f"该案例没有预测路：{run_name}")
@@ -88,6 +88,18 @@ def _frame(raw_runs, image_ids, selected, confidence, evidence):
     if kind == "duplicates" and occupied_by is None:
         fail("EVIDENCE_UNAVAILABLE", f"{pred_id} 的占用者不能确认；不推断占用关系。")
     reason = REASONS[kind]
+    if kind == "wrong_class_matched":
+        gt_id = record.get("ground_truth_id")
+        true_label = next((g["label"] for g in ground_truth
+                           if g["image_id"] == image_id and g["id"] == gt_id), None)
+        predicted_label = pred["label"]
+        if (true_label is None or true_label == predicted_label or occupied_by is not None
+                or record.get("correct_class", False) is not False
+                or record.get("image_id") != image_id or record.get("prediction_id") != pred_id
+                or record.get("prediction_label") != predicted_label
+                or record.get("ground_truth_label", true_label) != true_label):
+            fail("EVIDENCE_UNAVAILABLE", f"{pred_id} 的配对类别不能确认；不推断结论。")
+        reason += f"：标注类别「{true_label}」，预测类别「{predicted_label}」"
     if occupied_by is not None:
         reason += f"：标注 {record['ground_truth_id']} 已由 {occupied_by} 正确匹配"
     return dict(selected, kind=kind, reason=reason, ground_truth_id=record["ground_truth_id"],
@@ -135,8 +147,8 @@ def resolve(payload, request):
     else:
         raw_runs = {r["name"]:r for r in payload["runs"]}
         ids = {r["id"] for r in payload["images"]}
-        result["frames"] = [_frame(raw_runs,ids,selection,result["confidence_threshold"],evidence)
-                            for selection in selections]
+        result["frames"] = [_frame(raw_runs,ids,selection,result["confidence_threshold"],evidence,
+                                   payload["ground_truth"]) for selection in selections]
     return result
 
 
