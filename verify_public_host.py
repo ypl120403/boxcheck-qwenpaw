@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from qwenpaw.plugins.testing import PluginTestHost
+from html_report import _same_audit
 from yolo_audit import audit
 
 
@@ -19,7 +20,7 @@ async def verify(payload_path, plugin_path):
             if response.is_error:
                 raise RuntimeError(f"plugin returned error: {response.content}")
             body=json.loads(response.content[0].text)
-            if body["report"] != expected:
+            if not _same_audit(body["report"],expected):
                 raise RuntimeError("Host result differs from offline calculation")
             print(json.dumps({"same_as_offline":True,"tool":"boxcheck_audit","images":len(payload["images"]),
                               "ground_truth":len(payload["ground_truth"]),"runs":len(payload["runs"]),
