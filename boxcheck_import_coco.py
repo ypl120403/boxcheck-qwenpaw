@@ -1,5 +1,6 @@
 """Convert native COCO bbox annotations and detection results with no external dependencies."""
 import argparse
+from itertools import islice
 import json
 from pathlib import Path
 import sys
@@ -181,6 +182,14 @@ def _format(data, *, compact=False):
     return (json.dumps(data,ensure_ascii=False,allow_nan=False,**layout)+"\n").encode("utf-8")
 
 
+def _write_pretty_payload(stream, data):
+    fragments=json.JSONEncoder(ensure_ascii=False,allow_nan=False,indent=2).iterencode(data)
+    # Batch encoder fragments without materializing the whole text and its UTF-8 copy.
+    while block := "".join(islice(fragments,4096)):
+        stream.write(block.encode("utf-8"))
+    stream.write(b"\n")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gt",required=True,help="native COCO annotations JSON")
@@ -206,7 +215,10 @@ def main(argv=None):
         if args.payload_out:
             try:
                 with open_new_payload(args.payload_out, binary=True) as f:
-                    f.write(_format(x,compact=args.write_compact_payload))
+                    if args.write_compact_payload:
+                        f.write(_format(x,compact=True))
+                    else:
+                        _write_pretty_payload(f,x)
             except OSError as exc:
                 raise CocoImportError("CANNOT_WRITE_PAYLOAD", f"could not create new output file: {describe_payload_output_error(exc)}") from exc
     except CocoImportError as err:
