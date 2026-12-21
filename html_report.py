@@ -125,7 +125,21 @@ def render_report(payload,result):
   a,b=(run['rules'][r] for r,_ in RULES)
   parts.append(tbl(('匹配规则','正确 TP','误报 FP','漏检 FN','精确率','召回率'),[(name,r['counts']['tp'],r['counts']['fp'],r['counts']['fn'],pct(r['metrics']['precision']),pct(r['metrics']['recall'])) for (_,name),r in zip(RULES,(a,b))]))
   def mapping(rule):
-   return {(e["image_id"],e["prediction_id"]):(e.get("ground_truth_id"), "正确" if e.get("correct_class") else "错类") for e in rule['diagnostics']['matches']}
+   diagnostics=rule['diagnostics']
+   known={(e["image_id"],e["prediction_id"]):(e.get("ground_truth_id"), "正确" if e.get("correct_class") else "错类") for e in diagnostics['matches']}
+   if diagnostics.get('omitted',{}).get('matches',0)>0:
+    # A retained wrong_class_matched FP explicitly records a real pair.
+    # Overlap-only FPs and misses do not supply a pairing here.
+    ids={}
+    for e in diagnostics['false_positives']:
+     if e.get("kind")!="wrong_class_matched":continue
+     im,pid,gid=e["image_id"],e["prediction_id"],e.get("ground_truth_id")
+     if (im,pid) in known or gid is None:continue
+     if im not in ids:
+      ids[im]=({r["id"] for r in gt.get(im,())},{r["id"] for r in pred.get(im,())})
+     ground_ids,pred_ids=ids[im]
+     if gid in ground_ids and pid in pred_ids:known[im,pid]=(gid,"错类")
+   return known
   am,bm=mapping(a),mapping(b);changes=[];uncertain=[]
   a_cut,b_cut=(r['diagnostics'].get('omitted',{}).get('matches',0)>0 for r in (a,b))
   def txt(match,cut):
