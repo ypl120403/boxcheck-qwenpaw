@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 
+from payload_output import open_new_payload
 from yolo_audit import AuditInputError, MAX_ROWS, MAX_TOTAL_PREDICTIONS, audit
 
 JSON_BUDGET = 16 * 1024 * 1024
@@ -199,7 +200,7 @@ def main(argv=None):
         x,report = _convert_and_audit(truth,runs,args.iou_threshold,args.confidence_threshold)
         if args.payload_out:
             try:
-                with Path(args.payload_out).open("xb") as f:
+                with open_new_payload(args.payload_out, binary=True) as f:
                     f.write(_format(x))
             except OSError as exc:
                 raise CocoImportError("CANNOT_WRITE_PAYLOAD", f"could not create new output file: {exc}") from exc

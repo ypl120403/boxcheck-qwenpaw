@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 
+from payload_output import open_new_payload
 from yolo_audit import AuditInputError, MAX_ROWS, MAX_TOTAL_PREDICTIONS, audit
 
 DEFAULT_IOU = .50
@@ -297,7 +298,7 @@ def main(argv=None):
                                 edge_corrections=repairs)
         report = audit(payload)
         if args.payload_out:
-            with args.payload_out.open("x", encoding="utf-8") as dst:
+            with open_new_payload(args.payload_out) as dst:
                 json.dump(payload, dst, ensure_ascii=True, indent=2)
                 dst.write("\n")
     except (AuditInputError, OSError) as exc:
