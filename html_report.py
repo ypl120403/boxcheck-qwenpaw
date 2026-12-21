@@ -281,6 +281,7 @@ def main():
  parser=argparse.ArgumentParser(description="复核框检输入和审计结果，再生成离线报告")
  parser.add_argument('payload');parser.add_argument('result');parser.add_argument('output')
  a=parser.parse_args()
+ output_opened=False
  try:
   payload_path,audit_path,output=map(Path,(a.payload,a.result,a.output))
   for source in (payload_path,audit_path):
@@ -291,9 +292,14 @@ def main():
   if not _same_audit(saved,computed):
    raise ValueError("audit result does not match input; regenerate audit.json from this input")
   report=render_report(payload,computed)
-  output.write_text(report,encoding='utf-8')
+  stream=output.open('w',encoding='utf-8')
+  output_opened=True  # A successful open may already have truncated the destination.
+  with stream:
+   stream.write(report)
  except (ValueError,OSError,RecursionError) as exc:
   print('REPORT ERROR: '+ascii(str(exc)),file=sys.stderr)
+  if output_opened and isinstance(exc,(OSError,UnicodeError)):
+   print('Output may be incomplete. Do not use it; regenerate the report.',file=sys.stderr)
   return 2
  return 0
 
