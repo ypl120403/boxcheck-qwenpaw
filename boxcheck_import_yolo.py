@@ -11,7 +11,7 @@ import re
 import stat
 import sys
 
-from payload_output import open_new_payload
+from payload_output import describe_payload_output_error, open_new_payload
 from yolo_audit import AuditInputError, MAX_ROWS, MAX_TOTAL_PREDICTIONS, audit
 
 DEFAULT_IOU = .50
@@ -309,9 +309,12 @@ def main(argv=None):
                                 edge_corrections=repairs)
         report = audit(payload)
         if args.payload_out:
-            with open_new_payload(args.payload_out) as dst:
-                json.dump(payload, dst, ensure_ascii=True, indent=2)
-                dst.write("\n")
+            try:
+                with open_new_payload(args.payload_out) as dst:
+                    json.dump(payload, dst, ensure_ascii=True, indent=2)
+                    dst.write("\n")
+            except OSError as exc:
+                raise YoloImportError(describe_payload_output_error(exc)) from exc
     except (AuditInputError, OSError) as exc:
         # Keep stdout machine-readable and empty when preflight/audit fails.
         print(f"YOLO import: {exc}", file=sys.stderr)
