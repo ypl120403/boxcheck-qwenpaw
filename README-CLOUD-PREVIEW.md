@@ -25,6 +25,18 @@ python -X utf8 -m unittest discover -s checks -v
 QwenPaw，不需要服务器凭证。是否为真实会话取决于提供的事件来源；公开合成夹具
 带显眼的合成标识。请只使用自己有权处理的输入；不要提交私有数据、原图或输出日志。
 
+## 先检查你的数据（不运行模型）
+
+```text
+python -X utf8 boxcheck_preflight.py --case examples/preview/synthetic-case.json --out preview-output/preflight.html
+```
+
+用自己的 BoxCheck 输入时只需更换 `--case`。打开生成的 HTML：缺图片记录、缺人工标注、
+缺预测组或坐标不合规时会告诉你该补哪里，不显示任何指标。明确提供 `ground_truth: []`
+时可通过，但会提醒确认这批图真的没有目标；已有预测组的 `predictions: []` 是有效空预测。
+预检不会确认人工标注实际正确。输入不合规也会生成 HTML 并以状态码 2 退出。
+加 `--json` 可在本地脚本获取相同判断。这一步不会编辑输入或发送数据。
+
 ## 云端实测范围
 
 使用隔离的 QwenPaw 2.3.1 Console 和 CPU 上的本地 Qwen3-0.6B：
