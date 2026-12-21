@@ -139,10 +139,14 @@ def render_report(payload,result):
    ids=sorted(imlook,key=lambda f:(f not in errored,f))[:12]
    parts.append('<div class="gallery">'+''.join(_graphic(imlook[im],gt[im],pred[im],payload['ground_truth_format'],ir['format'],states,gs,float(floor),dg) for im in ids)+'</div>')
    if len(imlook)>12:parts.append('<small>最多展示 12 张，已知错例优先。</small>')
-   parts.append('<details><summary>框级记录 · '+str(len(rows))+' 条可见记录</summary>')
-   if rows:parts.append(tbl(('图像','诊断','预测 ID','标注 ID','预测类','真实类','IoU'),sorted(rows,key=lambda row:(row[1]=='匹配正确',str(row[0]),str(row[2])))[:120]))
+   table_limit=120
+   visible=min(len(rows),table_limit)
+   heading='框级记录 · '+str(visible)+' 条可见记录'
+   if len(rows)>visible:heading+='（本表未显示 '+str(len(rows)-visible)+' 条）'
+   parts.append('<details><summary>'+heading+'</summary>')
+   if rows:parts.append(tbl(('图像','诊断','预测 ID','标注 ID','预测类','真实类','IoU'),sorted(rows,key=lambda row:(row[1]=='匹配正确',str(row[0]),str(row[2])))[:table_limit]))
    else:parts.append('<p class="muted">此项没有明细。</p>')
-   parts.append('<small>最多展示 120 行。核心明细省略：'+h(sum(dg.get('omitted',{}).values()))+' 条。总数与指标始终取自完整核心计算。</small></details></details>')
+   parts.append('<small>最多展示 '+str(table_limit)+' 行。核心明细省略：'+h(sum(dg.get('omitted',{}).values()))+' 条。总数与指标始终取自完整核心计算。</small></details></details>')
   parts.append('</section>')
  parts.append('<footer>BOXCHECK · LOCAL REPORT / 选择另一种规则或展开框级记录，无需网络。</footer></main></body></html>')
  return ''.join(parts)
