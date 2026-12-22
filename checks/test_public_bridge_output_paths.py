@@ -1,5 +1,6 @@
 """Offline bridge contract with real synthetic archives, files and audit."""
 from contextlib import contextmanager, redirect_stdout
+import errno
 import hashlib
 from io import StringIO
 import json
@@ -109,6 +110,69 @@ class PublicBridgeOutputPathsTests(unittest.TestCase):
                         self.assertTrue(os.path.samestat(p.stat(), info))
                     self.assertTrue(os.path.samefile(target, source))
                     self.assertEqual(target.is_symlink(), style == "sym")
+
+    def test_existing_directory_target_refuses_before_model_or_sibling_replacements(self):
+        for name in NAMES:
+            for linked in (False, True):
+                with self.subTest(name=name, linked=linked), tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    weights, dataset, out = root / "weights.pt", root / "import.zip", root / "reports"
+                    local_inputs(weights, dataset)
+                    out.mkdir()
+                    target = out / name
+                    blocked_dir = root / "persisted" if linked else target
+                    blocked_dir.mkdir()
+                    if linked:
+                        try:
+                            target.symlink_to(blocked_dir, target_is_directory=True)
+                        except (OSError, NotImplementedError) as e:
+                            self.skipTest(f"directory symlink unavailable: {type(e).__name__}")
+                    contents = blocked_dir / "keep"
+                    contents.write_bytes(b"old nested content")
+                    before = {out / n: n.encode() for n in NAMES if n != name}
+                    for path, data in before.items():
+                        path.write_bytes(data)
+                    calls, stdout = [], StringIO()
+                    with optional_stand_ins(weights, dataset, calls), redirect_stdout(stdout):
+                        with self.assertRaises(IsADirectoryError) as caught:
+                            invoke(weights, dataset, out)
+                    self.assertEqual(calls, [])
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertEqual(caught.exception.errno, errno.EISDIR)
+                    self.assertEqual(caught.exception.filename, name)
+                    self.assertIn("output target is a directory", str(caught.exception))
+                    self.assertNotIn(str(root), str(caught.exception))
+                    self.assertEqual(set(out.iterdir()), {*before, target})
+                    self.assertTrue(os.path.samefile(target, blocked_dir))
+                    self.assertEqual(target.is_symlink(), linked)
+                    self.assertEqual(contents.read_bytes(), b"old nested content")
+                    self.assertEqual({p: p.read_bytes() for p in before}, before)
+
+    def test_regular_dangling_and_hard_link_targets_keep_existing_file_behavior(self):
+        for flavor in ("regular-symlink", "dangling-symlink", "hardlink"):
+            with self.subTest(flavor=flavor), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                weights, dataset, out = root / "weights.pt", root / "import.zip", root / "reports"
+                local_inputs(weights, dataset)
+                out.mkdir()
+                target, side = out / "inference-evidence.json", root / "ordinary"
+                if flavor != "dangling-symlink":
+                    side.write_bytes(b"ordinary unrelated artifact")
+                try:
+                    if flavor == "hardlink":
+                        os.link(side, target)
+                    else:
+                        target.symlink_to(side)
+                except (OSError, NotImplementedError) as e:
+                    self.skipTest(f"{flavor} unavailable: {type(e).__name__}")
+                calls = []
+                with optional_stand_ins(weights, dataset, calls), redirect_stdout(StringIO()):
+                    invoke(weights, dataset, out)
+                self.assertEqual(calls.count("predict"), 2)
+                self.assertEqual({p.name for p in out.iterdir()}, set(NAMES))
+                self.assertTrue(os.path.samefile(target, side))
+                self.assertEqual(target.is_symlink(), flavor != "hardlink")
+                self.assertEqual(json.loads(side.read_bytes())["coco8_sha256"], digest(dataset))
 
     def test_distinct_originals_allow_four_artifacts_from_same_audit(self):
         with tempfile.TemporaryDirectory() as d:

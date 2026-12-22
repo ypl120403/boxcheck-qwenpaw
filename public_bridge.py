@@ -4,6 +4,7 @@ No imports of or dependency on YOLO for the conversion functions/tests.
 """
 import argparse
 from collections.abc import Mapping
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -86,9 +87,15 @@ def export_pair(weights, dataset, output):
     audit_path = output/"coco8-audit.json"
     evidence_path = output/"inference-evidence.json"
     report_path = output/"coco8-report.html"
+    destinations = (case_path, audit_path, evidence_path, report_path)
     for source in (weights, dataset):
-        protect_report_source(source, source.stat(), case_path, audit_path, evidence_path, report_path,
+        protect_report_source(source, source.stat(), *destinations,
                               hint="choose a different --output directory")
+    for target in destinations:
+        if target.is_dir():  # Ordinary writes would also follow a symlink to a directory.
+            raise IsADirectoryError(errno.EISDIR,
+                                    "output target is a directory; choose a different --output directory",
+                                    target.name)
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
     settings=dict(device="cpu",imgsz=640,conf=CONFIDENCE,iou=NMS_IOU,max_det=100,verbose=False,
