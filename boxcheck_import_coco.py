@@ -203,6 +203,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.write_compact_payload and not args.payload_out:
         parser.error("--write-compact-payload requires --payload-out")
+    if args.payload_out == "":
+        parser.error("--payload-out requires a nonempty output filename")
     try:
         names=[name for name,_ in args.result]
         if not 1 <= len(names) <= MAX_RUNS or len(set(names)) != len(names):
