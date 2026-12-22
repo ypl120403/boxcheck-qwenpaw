@@ -1,6 +1,7 @@
 """Offline BoxAudit runner. Python 3.10+, standard library only."""
 import argparse
 from contextlib import ExitStack
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -17,13 +18,16 @@ def _write_reports(*reports):
     # and closed. The two final replacements are still separate operations.
     with ExitStack() as cleanup:
         staged = []
-        for path, text in reports:
+        for path, content in reports:
             file = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8",
                                                newline="\n", delete=False)
             temp = Path(file.name)
             cleanup.callback(temp.unlink, missing_ok=True)
             with file:
-                file.write(text)
+                if callable(content):
+                    content(file)
+                else:
+                    file.write(content)
             staged.append((temp, path))
         for i, (temp, path) in enumerate(staged):
             try:
@@ -38,6 +42,24 @@ def _write_reports(*reports):
                     f"partial report update: {updated} updated; {path.name} replacement failed. "
                     f"Do not use these reports together; rerun to refresh both. Cause: {cause}"
                 ) from exc
+
+def _audit_content(result):
+    # Keep the original encoder fast path for ordinary reports. The count of
+    # actual per-class rows identifies large audit outputs without serializing
+    # the full document to decide whether it should be streamed.
+    rows = sum(len(rule["per_class"]) for run in result["runs"]
+               for rule in run["rules"].values())
+    if rows < 4096:
+        return json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+
+    def write(stream):
+        chunks = json.JSONEncoder(indent=2, ensure_ascii=False, allow_nan=False).iterencode(result)
+        while block := "".join(islice(chunks, 4096)):
+            stream.write(block)
+        stream.write("\n")
+
+    return write
+
 
 def _check_report_targets(*targets):
     # Preview both fixed destinations before any output is replaced. This
@@ -67,7 +89,7 @@ def main():
         data=load_unique_json(args.input, byte_limit=INPUT_BYTE_LIMIT, size_hint=input_stat.st_size)
         result=audit(data)
         html=render_report(data,result)
-        serialized=json.dumps(result,indent=2,ensure_ascii=False,allow_nan=False)+'\n'
+        serialized=_audit_content(result)
         args.out.mkdir(parents=True,exist_ok=True)
         _write_reports((audit_path, serialized), (report_path, html))
         print('OK: audit.json and report.html generated.')
