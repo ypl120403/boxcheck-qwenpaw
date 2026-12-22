@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 
+from checks.offline_asyncio_test_bootstrap import WINDOWS_WAKE_PAIR
 from checks.test_public_host_report_types import CASE, LAUNCHER, ROOT
 
 
@@ -26,7 +27,7 @@ socket.socket.connect_ex = deny_network
             text='{"private-test-field": {"value": '+value+'}, '+text[1:]
 '''
     assert LAUNCHER.count(network_anchor)==1 and LAUNCHER.count(response_anchor)==1
-    return LAUNCHER.replace(network_anchor,network_block+network_anchor).replace(
+    return WINDOWS_WAKE_PAIR + LAUNCHER.replace(network_anchor,network_block+network_anchor).replace(
         response_anchor,envelope+response_anchor)
 
 

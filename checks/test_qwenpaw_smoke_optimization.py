@@ -7,8 +7,10 @@ import sys
 import tempfile
 import unittest
 
+from checks.offline_asyncio_test_bootstrap import WINDOWS_WAKE_PAIR
+
 ROOT=Path(__file__).resolve().parents[1]
-LAUNCHER=r"""
+LAUNCHER=WINDOWS_WAKE_PAIR + r"""
 import json
 from pathlib import Path
 import runpy

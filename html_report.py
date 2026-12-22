@@ -303,7 +303,7 @@ def main():
   if not _same_audit(saved,computed):
    raise ValueError("audit result does not match input; regenerate audit.json from this input")
   report=render_report(payload,computed)
-  stream=output.open('w',encoding='utf-8')
+  stream=output.open('w',encoding='utf-8',newline='\n')
   output_opened=True  # A successful open may already have truncated the destination.
   with stream:
    stream.write(report)

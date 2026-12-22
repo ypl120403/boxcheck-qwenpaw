@@ -1,6 +1,6 @@
 """YOLO import contract tests; run offline using the actual BoxCheck core."""
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import subprocess
 import sys
 import tempfile
@@ -179,7 +179,10 @@ class ImportTests(unittest.TestCase):
                 self.payload()
 
     def test_path_is_relative_and_portable(self):
-        for key in ("../escape.txt", "/outside.txt", "C:/escape.txt", "a\\escape.txt",
+        # Exercise a rooted Windows path on every host without embedding a machine path.
+        windows_rooted = PureWindowsPath("C:", "/", "escape.txt")
+        self.assertTrue(windows_rooted.is_absolute())
+        for key in ("../escape.txt", "/outside.txt", windows_rooted.as_posix(), "a\\escape.txt",
                     "sub//a.txt", "sub/./a.txt", "CON.txt", "a.txt:ads", "bad /a.txt"):
             self.meta["images"][1]["label_file"] = key
             self.save_manifest()

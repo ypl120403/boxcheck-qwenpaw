@@ -158,7 +158,12 @@ def main():
         print(f"OUTPUT_ERROR: {e}",file=sys.stderr)
         return 1
     if a.json:
-        print(json.dumps(report,ensure_ascii=False,allow_nan=False))
+        text=json.dumps(report,ensure_ascii=False,allow_nan=False)
+        if sys.stdout.isatty() or not hasattr(sys.stdout,"buffer"):
+            print(text)
+        else:
+            # Machine-readable JSON in a pipe must not depend on the Windows code page.
+            sys.stdout.buffer.write((text+os.linesep).encode("utf-8"))
     else:
         print(f"{report['status']}: {a.out}")
     return 2 if report["status"]=="blocked" else 0
