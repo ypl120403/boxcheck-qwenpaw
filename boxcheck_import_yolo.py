@@ -328,7 +328,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Offline YOLO detection TXT import and BoxCheck audit.")
     parser.add_argument("--manifest", "--images", required=True, type=Path,
                         help="JSON with classes and image IDs/sizes, optional label_file")
-    parser.add_argument("--gt", required=True, type=Path, help="ground-truth label directory")
+    parser.add_argument("--gt", required=True, help="ground-truth label directory")
     parser.add_argument("--result", action="append", nargs=2, required=True, metavar=("NAME", "DIR"),
                         help="repeat for each prediction directory (export scores)")
     parser.add_argument("--iou", "--iou-threshold", type=float, default=DEFAULT_IOU)
@@ -340,9 +340,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.write_compact_payload and args.payload_out is None:
         parser.error("--write-compact-payload requires --payload-out")
+    if args.gt == "":
+        parser.error("--gt requires a nonempty label directory; use . explicitly for the current directory")
+    if any(directory == "" for _, directory in args.result):
+        parser.error("--result requires a nonempty label directory; use . explicitly for the current directory")
     repairs = []
     try:
-        payload = build_payload(args.manifest, args.gt, args.result, iou_threshold=args.iou,
+        payload = build_payload(args.manifest, Path(args.gt), args.result, iou_threshold=args.iou,
                                 confidence_threshold=args.conf, strict_edges=args.strict_edges,
                                 edge_corrections=repairs)
         report = audit(payload)
