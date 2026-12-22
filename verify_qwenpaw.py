@@ -10,8 +10,10 @@ async def main():
         async with PluginTestHost(Path(wd)) as host:
             await host.load(plugin_path)
             res = await host.call_tool("boxcheck_audit", {"payload":p})
-            assert not res.is_error, res
+            if res.is_error:
+                raise AssertionError(res)
             counts = json.loads(res.content[0].text)["report"]["runs"][0]["rules"]["class_first"]["counts"]
-            assert (counts["tp"],counts["fp"],counts["duplicates"],counts["fn"]) == (1,1,1,0), counts
+            if (counts["tp"],counts["fp"],counts["duplicates"],counts["fn"]) != (1,1,1,0):
+                raise AssertionError(counts)
             print(json.dumps({"host":"QwenPaw PluginTestHost","tool":"boxcheck_audit","expected":[1,1,1,0],"actual":[counts[k] for k in ("tp","fp","duplicates","fn")],"keys":["tp","fp","duplicates","fn"],"ok":True}))
 if __name__ == "__main__": asyncio.run(main())

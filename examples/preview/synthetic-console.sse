@@ -1,0 +1,8 @@
+data: {"object": "response", "status": "created", "id": "synthetic-response", "session_id": "synthetic-preview", "metadata": {"turn_id": "synthetic-turn", "fixture": "synthetic-not-real-console"}}
+
+data: {"object": "content", "status": "completed", "type": "data", "data": {"name": "boxcheck_audit_selected", "call_id": "synthetic-call", "arguments": "{\"case_id\":\"selected\"}"}}
+
+data: {"object": "content", "status": "completed", "type": "data", "data": {"name": "boxcheck_audit_selected", "call_id": "synthetic-call", "output": "{\"input_sha256\": \"3bdc3e97a5e0c1f6372387a7b96cc05502ed933edb6223e4f5b0a39902173279\", \"counts\": {\"synthetic A\": {\"TP\": 2, \"FP\": 1, \"FN\": 0}, \"synthetic B\": {\"TP\": 1, \"FP\": 1, \"FN\": 1}}, \"iou_threshold\": 0.5, \"confidence_threshold\": 0.25}"}}
+
+data: {"object": "response", "status": "completed", "id": "synthetic-response", "session_id": "synthetic-preview", "metadata": {"turn_id": "synthetic-turn", "fixture": "synthetic-not-real-console"}}
+
