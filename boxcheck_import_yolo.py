@@ -189,24 +189,37 @@ def _unit(token, field):
     raise YoloImportError(f"{field}: expected a finite number in [0,1]")
 
 
+def _export_half_steps(token):
+    """Closed lower and upper half-bin widths of a canonical %.6g token."""
+    mantissa, _, exponent = token.partition("e")
+    integer, _, fraction = mantissa.lstrip("+-").partition(".")
+    significant = (integer + fraction).lstrip("0")
+    if not significant:
+        return 0.0, 0.0
+    step_exp = int(exponent or "0") + len(significant) - len(fraction) - 7
+    up = float(f"5e{step_exp}")
+    # Immediately below a decimal power the six-digit grid is ten times finer.
+    down = float(f"5e{step_exp-1}") if significant.rstrip("0") == "1" else up
+    return down, up
+
+
 def _axis_bounds(center, extent, image_size, strict_edges, loc):
     lo, hi = center - extent / 2, center + extent / 2
     if lo * image_size >= -1e-9 and hi * image_size <= image_size + 1e-9:
         return center, extent, 0
-    excess = max(0.0, -lo, hi - 1)
-    # Ultralytics saves each normalized value with %g (six significant digits).
-    # An edge adds center ± extent/2, so their half-step rounding errors add
-    # with coefficients 1 and 1/2. Only accept a value printable by that format.
-    def half_step(value):
-        return 0.5 * 10 ** (math.floor(math.log10(value)) - 5) if value else 0.0
-
-    compatible = not strict_edges and all(float(format(v, ".6g")) == v for v in (center, extent))
-    allowance = min(1e-6, half_step(center) + half_step(extent) / 2) if compatible else 0.0
-    if not compatible or excess > allowance + 2e-16:
-        raise YoloImportError(f"{loc}: normalized bbox lies outside the image; check coordinates")
-    clip_lo, clip_hi = max(0.0, lo), min(1.0, hi)
-    return (clip_lo + clip_hi) / 2, clip_hi - clip_lo, int(lo < 0) + int(hi > 1)
-
+    if not strict_edges:
+        printed_center, printed_extent = format(center, ".6g"), format(extent, ".6g")
+        if float(printed_center) == center and float(printed_extent) == extent:
+            center_down, center_up = _export_half_steps(printed_center)
+            extent_down, _ = _export_half_steps(printed_extent)
+            # A narrower source extent helps either spill. A center shift
+            # helps only in the direction away from that edge.
+            left = min(1e-6, center_up + extent_down / 2)
+            right = min(1e-6, center_down + extent_down / 2)
+            if -lo <= left + 2e-16 and hi - 1 <= right + 2e-16:
+                clip_lo, clip_hi = max(0.0, lo), min(1.0, hi)
+                return (clip_lo + clip_hi) / 2, clip_hi - clip_lo, int(lo < 0) + int(hi > 1)
+    raise YoloImportError(f"{loc}: normalized bbox lies outside the image; check coordinates")
 
 def _parse_row(words, label, image, line, loc, classes, prediction, strict_edges):
     ncol = 6 if prediction else 5
