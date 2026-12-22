@@ -79,9 +79,16 @@ def export_pair(weights, dataset, output):
     from ultralytics import YOLO
     from PIL import Image
     from yolo_audit import audit
-    from html_report import render_report
+    from html_report import protect_report_source, render_report
 
     checks = {"weights_sha256": ensure_hash(weights, WEIGHTS_SHA), "coco8_sha256":ensure_hash(dataset,COCO8_SHA)}
+    case_path = output/"coco8-input.json"
+    audit_path = output/"coco8-audit.json"
+    evidence_path = output/"inference-evidence.json"
+    report_path = output/"coco8-report.html"
+    for source in (weights, dataset):
+        protect_report_source(source, source.stat(), case_path, audit_path, evidence_path, report_path,
+                              hint="choose a different --output directory")
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
     settings=dict(device="cpu",imgsz=640,conf=CONFIDENCE,iou=NMS_IOU,max_det=100,verbose=False,
@@ -135,10 +142,10 @@ def export_pair(weights, dataset, output):
                   image_sha256=val_hashes, selected_split="all COCO8 val images",routes=route_evidence)
     def dump(path,obj):
         path.write_text(json.dumps(obj,indent=2,ensure_ascii=False,allow_nan=False)+"\n",encoding="utf-8",newline="\n")
-    dump(output/"coco8-input.json",data)
-    dump(output/"coco8-audit.json",report)
-    dump(output/"inference-evidence.json",evidence)
-    (output/"coco8-report.html").write_text(render_report(data,report),encoding="utf-8",newline="\n")
+    dump(case_path,data)
+    dump(audit_path,report)
+    dump(evidence_path,evidence)
+    report_path.write_text(render_report(data,report),encoding="utf-8",newline="\n")
     for entry in report["runs"]:
         print(entry["name"],{k:v["counts"] for k,v in entry["rules"].items()})
 
