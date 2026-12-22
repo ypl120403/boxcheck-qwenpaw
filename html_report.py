@@ -19,7 +19,18 @@ def _diagnostic_iou(value, threshold):
   if (float(short)>=threshold) != (value>=threshold):
    return repr(value)
  return short
-def pct(x):return "—" if x is None else f"{float(x)*100:.1f}%"
+def pct(x):
+ if x is None:return "—"
+ value=float(x)
+ percentage=value*100
+ short=f"{percentage:.1f}%"
+ if 0<value<1 and short in ("0.0%","100.0%"):
+  # Keep the established precision except when it would claim an exact endpoint.
+  precise=f"{percentage:.2f}%"
+  if precise=="0.00%":return "<0.1%"
+  if precise=="100.00%":return ">99.9%"
+  return precise
+ return short
 def idx(rows):return {(r.get("image_id"),r.get("id")):r for r in rows}
 def kind(x):return KINDS.get(x,x if x else "—")
 def tbl(head,rows):
