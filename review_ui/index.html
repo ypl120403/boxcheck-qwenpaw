@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>框检 · 本地并排复核</title>
+<style>
+:root{color-scheme:dark}body{font:16px/1.5 system-ui;margin:auto;max-width:82rem;padding:1rem;background:#0e1b26;color:#e5eff7}
+h1{margin:0}.muted{color:#adc3d2}fieldset{margin:.65rem 0;border:1px solid #456070;border-radius:.5rem}label{display:inline-grid;margin:.3rem .8rem .3rem 0;gap:.25rem}
+input,select,button{font:inherit;padding:.3rem}button{cursor:pointer}button:disabled{cursor:default}
+#error{color:#ffc89b;white-space:pre-wrap}iframe{width:100%;height:80vh;border:1px solid #526f80} [hidden]{display:none!important}</style>
+<main><h1>框检 · 本机并排复核</h1><p class="muted">只处理你明确选择的文件。两个预测文件分别属于哪个模型由你指定；不根据文件顺序猜测。</p>
+<form id="form"><fieldset><legend>1 · 选择数据</legend>
+<label>格式<select id="format"><option value="case">框检已导入的案例 JSON</option><option value="coco">COCO 原生 JSON</option><option value="yolo">YOLO 原生目录</option></select></label>
+<div data-mode="case"><label>案例 JSON<input id="case-file" type="file" accept=".json"></label></div>
+<div data-mode="coco" hidden><label>人工标注 JSON<input id="coco-gt" type="file" accept=".json"></label><label>基准预测 JSON<input id="coco-before" type="file" accept=".json"></label><label>候选预测 JSON<input id="coco-after" type="file" accept=".json"></label></div>
+<div data-mode="yolo" hidden><label>图像清单 JSON<input id="manifest" type="file" accept=".json"></label><label>人工标注目录<input id="yolo-gt" type="file" webkitdirectory multiple></label><label>基准预测目录<input id="yolo-before" type="file" webkitdirectory multiple></label><label>候选预测目录<input id="yolo-after" type="file" webkitdirectory multiple></label></div></fieldset>
+<fieldset><legend>2 · 图像与方向</legend><label>图像 ID（完整）<input id="image-id" required></label><label>基准路名<input id="before" required></label><label>候选路名<input id="after" required></label>
+<label>本地 PNG/JPEG<input id="photo" type="file" required accept=".png,.jpg,.jpeg"></label><label>图像来源<select id="kind"><option value="unverified">所选图片（身份未确认）</option><option value="calibration">标定图（非真实照片）</option><option value="original">已确认的原始照片</option></select></label></fieldset>
+<button id="open" type="submit">导入并打开报告</button> <button id="swap" type="button" disabled>对调两路</button></form>
+<p id="error" role="alert"></p><p id="direction" role="status"></p><iframe id="report" title="并排复核报告" sandbox="allow-same-origin" hidden></iframe></main><script src="app.js"></script></html>
