@@ -5,11 +5,17 @@ from html import escape
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 import tempfile
 
 from boxcheck_card import CASE_LIMIT, CaseError, page, prepare_case
+from yolo_audit import AuditInputError
+
+_BOX_FIELD = re.compile(
+    r"(?:ground_truth\[[0-9]+\]|runs\[[0-9]+\]\.predictions\[[0-9]+\])\.bbox(?:\[[0-3]\])?"
+)
 
 
 def issue(code,title,detail,level="error"):
@@ -65,8 +71,11 @@ def inspect_case(path):
         checked=prepare_case(data)
     except CaseError as e:
         detail=str(e)
-        if ".bbox" in detail:
-            return blocked(issue("INVALID_COORDINATES","框坐标无法使用",detail[:280]))
+        cause=e.__cause__
+        if isinstance(cause,AuditInputError):
+            field, separator, _ = str(cause).partition(":")
+            if separator and _BOX_FIELD.fullmatch(field):
+                return blocked(issue("INVALID_COORDINATES","框坐标无法使用",detail[:280]))
         return blocked(issue("INVALID_CASE","输入不符合框检规则",detail[:280]))
     warnings=[]
     if not data["ground_truth"]:
