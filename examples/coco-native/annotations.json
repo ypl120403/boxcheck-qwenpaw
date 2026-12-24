@@ -1,6 +1,0 @@
-{
-  "images":[{"id":42,"width":120,"height":80},{"id":19,"width":128,"height":100}],
-  "categories":[{"id":7,"name":"circle"},{"id":90,"name":"square"}],
-  "annotations":[{"id":901,"image_id":42,"category_id":90,"bbox":[9,12,25,21],"iscrowd":0},
-                 {"id":333,"image_id":19,"category_id":7,"bbox":[6,5,10,12],"iscrowd":0}]
-}

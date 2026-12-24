@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 
-from yolo_audit import (AuditInputError, MAX_EVIDENCE_SELECTIONS, _audit_compare_subset,
+from .yolo_audit import (AuditInputError, MAX_EVIDENCE_SELECTIONS, _audit_compare_subset,
                         _audit_explain_cli, _audit_explain_subset, audit, audit_selected_predictions)
 
 METRICS = ("tp", "fp", "fn")

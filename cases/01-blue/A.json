@@ -1,0 +1,24 @@
+[
+  {
+    "image_id": 1,
+    "category_id": 1,
+    "bbox": [
+      16,
+      16,
+      16,
+      16
+    ],
+    "score": 0.95
+  },
+  {
+    "image_id": 1,
+    "category_id": 1,
+    "bbox": [
+      17,
+      16,
+      16,
+      16
+    ],
+    "score": 0.8
+  }
+]

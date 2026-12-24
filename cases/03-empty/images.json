@@ -1,0 +1,13 @@
+{
+  "classes": [
+    "tile"
+  ],
+  "images": [
+    {
+      "id": "tile",
+      "width": 128,
+      "height": 96,
+      "label_file": "tile.txt"
+    }
+  ]
+}

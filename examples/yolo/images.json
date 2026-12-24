@@ -1,7 +1,0 @@
-{
-  "classes": ["square", "circle"],
-  "images": [
-    {"id": "01", "width": 640, "height": 480},
-    {"id": "02", "width": 640, "height": 480}
-  ]
-}

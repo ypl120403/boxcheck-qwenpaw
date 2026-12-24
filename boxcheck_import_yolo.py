@@ -11,8 +11,8 @@ import re
 import stat
 import sys
 
-from payload_output import describe_payload_output_error, open_new_payload
-from yolo_audit import AuditInputError, MAX_ROWS, MAX_TOTAL_PREDICTIONS, audit
+from .payload_output import describe_payload_output_error, open_new_payload
+from .yolo_audit import AuditInputError, MAX_ROWS, MAX_TOTAL_PREDICTIONS, audit
 
 DEFAULT_IOU = .50
 DEFAULT_CONF = .25
