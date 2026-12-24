@@ -4,14 +4,39 @@
 :root{color-scheme:dark}body{font:16px/1.5 system-ui;margin:auto;max-width:82rem;padding:1rem;background:#0e1b26;color:#e5eff7}
 h1{margin:0}.muted{color:#adc3d2}fieldset{margin:.65rem 0;border:1px solid #456070;border-radius:.5rem}label{display:inline-grid;margin:.3rem .8rem .3rem 0;gap:.25rem}
 input,select,button{font:inherit;padding:.3rem}button{cursor:pointer}button:disabled{cursor:default}
-#error{color:#ffc89b;white-space:pre-wrap}iframe{width:100%;height:80vh;border:1px solid #526f80} [hidden]{display:none!important}</style>
-<main><h1>框检 · 本机并排复核</h1><p class="muted">只处理你明确选择的文件。两个预测文件分别属于哪个模型由你指定；不根据文件顺序猜测。</p>
-<form id="form"><fieldset><legend>1 · 选择数据</legend>
-<label>格式<select id="format"><option value="case">框检已导入的案例 JSON</option><option value="coco">COCO 原生 JSON</option><option value="yolo">YOLO 原生目录</option></select></label>
-<div data-mode="case"><label>案例 JSON<input id="case-file" type="file" accept=".json"></label></div>
-<div data-mode="coco" hidden><label>人工标注 JSON<input id="coco-gt" type="file" accept=".json"></label><label>基准预测 JSON<input id="coco-before" type="file" accept=".json"></label><label>候选预测 JSON<input id="coco-after" type="file" accept=".json"></label></div>
-<div data-mode="yolo" hidden><label>图像清单 JSON<input id="manifest" type="file" accept=".json"></label><label>人工标注目录<input id="yolo-gt" type="file" webkitdirectory multiple></label><label>基准预测目录<input id="yolo-before" type="file" webkitdirectory multiple></label><label>候选预测目录<input id="yolo-after" type="file" webkitdirectory multiple></label></div></fieldset>
-<fieldset><legend>2 · 图像与方向</legend><label>图像 ID（完整）<input id="image-id" required></label><label>基准路名<input id="before" required></label><label>候选路名<input id="after" required></label>
-<label>本地 PNG/JPEG<input id="photo" type="file" required accept=".png,.jpg,.jpeg"></label><label>图像来源<select id="kind"><option value="unverified">所选图片（身份未确认）</option><option value="calibration">标定图（非真实照片）</option><option value="original">已确认的原始照片</option></select></label></fieldset>
-<button id="open" type="submit">导入并打开报告</button> <button id="swap" type="button" disabled>对调两路</button></form>
-<p id="error" role="alert"></p><p id="direction" role="status"></p><iframe id="report" title="并排复核报告" sandbox="allow-same-origin" hidden></iframe></main><script src="app.js"></script></html>
+#error{color:#ffc89b;white-space:pre-wrap}iframe{width:100%;height:80vh;border:1px solid #526f80} [hidden]{display:none!important}header{border-bottom:1px solid #456070;padding-bottom:1rem}header button{margin:.25rem}textarea{min-width:18rem;max-width:95vw;background:#172c3b;color:inherit}#stale{background:#442d1a;padding:.5rem}#progress{color:#b5edce}#catalog{display:block}.muted,small{display:block;color:#adc3d2}#error{overflow-wrap:anywhere}</style>
+<main><header><h1>框检 · 同图比较</h1><p>同一份人工标注，两路已有预测。先看哪个框变了，再看为什么。</p>
+<div id="quick-examples" style="background:#172c3b;border:1px solid #426d80;padding:.8rem;border-radius:.65rem">
+<strong>30 秒零文件体验 · 内置原创合成案例</strong><br>
+<button type="button" data-example="01">01 消失的蓝方块</button>
+<button type="button" data-example="02">02 交错色框 · Rule-Flip</button>
+<button type="button" data-example="03">03 缺文件拒算</button>
+<br><span class="muted">03 的对照：</span><button type="button" data-example="03-wrong-size">错尺寸拒绝</button>
+<button type="button" data-example="03-empty">确认零目标</button>
+</div><button id="demo" type="button">更多合成示例</button> <button id="own" type="button">导入我的数据</button>
+<small>示例无需照片、模型或联网。原始文件只在本机处理。</small></header>
+<form id="form"><fieldset><legend>1 · 数据来源</legend>
+<label>格式<select id="format"><option value="case">框检案例 JSON</option><option value="coco">COCO 标注与预测 JSON</option><option value="yolo">YOLO 检测标签目录</option></select></label>
+<div data-mode="case"><label>已有案例 JSON<input id="case-file" type="file" accept=".json"></label></div>
+<div data-mode="coco" hidden><label>人工标注 JSON<input id="coco-gt" type="file" accept=".json"></label><label>第一路预测 JSON<input id="coco-before" type="file" accept=".json"></label><label>第二路预测 JSON<input id="coco-after" type="file" accept=".json"></label></div>
+<div data-mode="yolo" hidden><label>已有图像清单 JSON<input id="manifest" type="file" accept=".json"></label>
+<details id="wizard"><summary>没有清单？从自己的图片制作</summary>
+<p>选择原尺寸 PNG/JPEG（每张 ≤5 MiB，最多 200 张）。仅核对尺寸与朝向，不修改文件。用文件名提出 ID、标签路径草案；请核对或修改，不从框坐标猜测。</p>
+<label>原图（可多选）<input id="wizard-images" type="file" accept=".png,.jpg,.jpeg" multiple></label>
+<label>类别按标签编号从 0 开始，每行一个<textarea id="classes" rows="4"></textarea></label>
+<button type="button" id="wizard-build">读取尺寸并生成草案</button><label>可修改 ID 和标签路径（不改尺寸或行顺序）<textarea id="draft" rows="8"></textarea></label>
+<label><input type="checkbox" id="wizard-confirm" disabled>我已核对 ID、原图尺寸、标签路径和类别编号顺序，使用这份草案</label></details>
+<label>人工标注 TXT 目录<input id="yolo-gt" type="file" webkitdirectory multiple></label><label>第一路预测 TXT 目录<input id="yolo-before" type="file" webkitdirectory multiple></label><label>第二路预测 TXT 目录<input id="yolo-after" type="file" webkitdirectory multiple></label>
+<p>清单中的每张图必须有三份对应 TXT。空 TXT 表示已确认无框；没有 TXT 不等于没有框。</p></div>
+<div id="aliases" hidden><label>第一路命名（上方第一路文件）<input id="alias-a" placeholder="例如：训练前"></label><label>第二路命名（上方第二路文件）<input id="alias-b" placeholder="例如：训练后"></label></div>
+<button type="button" id="inspect">读取并检查输入</button><output id="catalog"></output></fieldset>
+<fieldset><legend>2 · 选图、方向与比较口径</legend>
+<label>图像<select id="image-id"></select></label><button id="prev-image" type="button" disabled>上一张</button> <button id="next-image" type="button" disabled>下一张</button><label>基准预测<select id="before"></select></label><label>候选预测<select id="after"></select></label>
+<label>匹配规则<select id="rule"><option value="class_first">类别优先</option><option value="class_agnostic">不看类别先配对，再核对类别</option></select></label>
+<label>IoU 阈值（0 &lt; 值 ≤ 1）<input id="iou" type="number" min="0" max="1" step="any" value="0.5"></label>
+<label>置信度阈值（含等号）<input id="conf" type="number" min="0" max="1" step="any" value="0.25"></label>
+<button type="button" id="defaults">恢复案例原始阈值和默认规则</button><label>可选：对应此图的 PNG/JPEG<input id="photo" disabled type="file" accept=".png,.jpg,.jpeg"></label><label>底图来源<select id="kind" disabled><option value="unverified">所选图片（身份未确认）</option><option value="calibration">标定图（非真实照片）</option><option value="original">已确认的原始照片</option><option value="synthetic" disabled>内置合成图</option></select></label>
+<p>不选照片时按原始坐标绘框；若提供照片但尺寸不符不会生成新报告。</p><label><input id="share-evidence" type="checkbox">授权当前报告摘要供本次 QwenPaw 对话使用（不发送图像、坐标或完整文件）</label></fieldset>
+<button id="open" type="submit">打开 / 重新计算报告</button> <button id="swap" type="button" disabled>对调两路</button></form>
+<p id="progress" role="status"></p><p id="error" role="alert"></p><p id="stale" hidden><strong>上次成功的报告 · 当前更改尚未应用</strong></p>
+<p id="direction"></p><iframe id="report" title="并排复核报告" sandbox="allow-same-origin" hidden></iframe></main><script src="app.js"></script></html>

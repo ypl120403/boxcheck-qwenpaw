@@ -1,0 +1,6 @@
+BoxCheck v0.3.1
+The enclosed MIT license applies to ypl120403's original BoxCheck code and
+original synthetic examples included in this release, not to a third-party
+host, model, external image or dataset. QwenPaw and Python are separately
+installed dependencies and retain their own licenses; neither is distributed.
+This release does not alter the terms or versions of earlier releases.
