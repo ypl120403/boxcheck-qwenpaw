@@ -1,0 +1,14 @@
+{
+  "classes": [
+    "orange",
+    "cyan"
+  ],
+  "images": [
+    {
+      "id": "scene",
+      "width": 128,
+      "height": 128,
+      "label_file": "scene.txt"
+    }
+  ]
+}

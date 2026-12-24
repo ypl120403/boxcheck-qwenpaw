@@ -1,0 +1,44 @@
+{
+  "images": [
+    {
+      "id": 1,
+      "file_name": "scene.png",
+      "width": 128,
+      "height": 96
+    }
+  ],
+  "categories": [
+    {
+      "id": 1,
+      "name": "red"
+    },
+    {
+      "id": 2,
+      "name": "blue"
+    }
+  ],
+  "annotations": [
+    {
+      "id": 11,
+      "image_id": 1,
+      "category_id": 1,
+      "bbox": [
+        16,
+        16,
+        16,
+        16
+      ]
+    },
+    {
+      "id": 12,
+      "image_id": 1,
+      "category_id": 2,
+      "bbox": [
+        80,
+        48,
+        16,
+        16
+      ]
+    }
+  ]
+}

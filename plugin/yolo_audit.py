@@ -8,6 +8,7 @@ MAX_ROWS = 5000
 MAX_TOTAL_PREDICTIONS = 10000
 MAX_PAIRS = 500000
 MAX_DETAIL = 120
+MAX_EVIDENCE_SELECTIONS = 16
 IOU_DECIMALS = 12
 FORMATS = {"coco_xywh", "yolo_cxcywh"}
 FP_KINDS = ("duplicates", "wrong_class_overlap", "localization_error", "background", "assignment_conflict")
@@ -41,7 +42,8 @@ def _rows(x, field, max_rows):
 
 
 def _str(x, field):
-    if not isinstance(x, str) or not x or x != x.strip() or len(x) > 120 or any(not c.isprintable() for c in x):
+    if (not isinstance(x, str) or not x or x != x.strip() or len(x) > 120
+            or (not x.isprintable() if type(x) is str else any(not c.isprintable() for c in x))):
         raise AuditInputError(f"{field}: expected a nonempty printable string of up to 120 characters")
     return x
 
@@ -108,9 +110,12 @@ def _parse_boxes(rows, fmt, images, path, score):
 def _overlap(a,b):
     x1,y1,x2,y2=a.xyxy
     u1,v1,u2,v2=b.xyxy
-    overlap=min(x2,u2)-max(x1,u1)
-    height=min(y2,v2)-max(y1,v1)
-    if overlap <= 0 or height <= 0:
+    # Normalized coordinates are finite. A separated x-axis needs no y work.
+    overlap=(x2 if x2 <= u2 else u2)-(x1 if x1 >= u1 else u1)
+    if overlap <= 0:
+        return 0.
+    height=(y2 if y2 <= v2 else v2)-(y1 if y1 >= v1 else v1)
+    if height <= 0:
         return 0.
     intersection=overlap*height
     if intersection <= 0.:
@@ -125,21 +130,32 @@ def _edges(truth, predictions, budget):
     n = sum(len(by_image.get(p.image, ())) for p in predictions)
     if n > budget:
         raise AuditInputError(f"pair budget {MAX_PAIRS} exceeded across runs")
-    forward, reverse = {}, defaultdict(list)
+    forward, reverse = {}, {}
+    # Predictions arrive in descending score then ID order within each image.
+    # For equal rounded IoU, retaining the first record therefore preserves
+    # the old reverse sort order. Only the two miss-diagnosis winners are used.
     for p in predictions:
         pairs = []
         for g in by_image.get(p.image, ()):
             value=round(_overlap(g,p),IOU_DECIMALS)
             if value > 0:
                 pairs.append((value,g))
-                reverse[g.id].append((value,p))
+                ranked = reverse.get(g.id)
+                if ranked is None:
+                    best = (value,p)
+                    reverse[g.id] = [best, best if p.label == g.label else None]
+                elif value > ranked[0][0]:
+                    best = (value,p)
+                    ranked[0] = best
+                    if p.label == g.label:
+                        ranked[1] = best
+                elif (ranked[1] is None or value > ranked[1][0]) and p.label == g.label:
+                    ranked[1] = (value,p)
         forward[p.id]=sorted(pairs,key=lambda t:(-t[0],t[1].id))
-    for pairs in reverse.values():
-        pairs.sort(key=lambda t:(-t[0],-t[1].score,t[1].id))
     return forward, reverse, n
 
 
-def _calc(truth,preds,edges,reverse,threshold,mode):
+def _calc(truth,preds,edges,reverse,threshold,mode,selection=None):
     gp, pg = {}, {}
     passes= (True,False) if mode=="class_first" else (None,)
     for same in passes:
@@ -166,6 +182,27 @@ def _calc(truth,preds,edges,reverse,threshold,mode):
             omitted[group]+=1
     correct_p={p.id for p in preds if p.id in pg and pg[p.id][0].label==p.label}
     correct_g={g.id for g in truth if g.id in gp and gp[g.id][0].label==g.label}
+    if selection is not None and MAX_DETAIL > 0:
+        run_name, targets, records = selection
+        add_report_row = add
+
+        def add(group, row):
+            # Keep the capped report as-is and retain only requested evidence.
+            add_report_row(group, row)
+            if group == "misses":
+                return
+            frame = (row["image_id"], row["prediction_id"])
+            if frame not in targets or (group == "matches" and not row["correct_class"]):
+                return
+            owner_id = None
+            if row.get("kind") == "duplicates":
+                # gp is the real final owner map from the full run, not the
+                # truncated matches list or a rerun with isolated predictions.
+                owner = gp.get(row["ground_truth_id"])
+                if owner is not None and owner[0].id in correct_p:
+                    owner_id = owner[0].id
+            records[(run_name, *frame)] = (dict(row), owner_id)
+
     rounded=lambda v: round(v,12)
     for p in preds:
         linked=pg.get(p.id)
@@ -204,12 +241,10 @@ def _calc(truth,preds,edges,reverse,threshold,mode):
             continue
         per[g.label]["fn"]+=1
         matched=gp.get(g.id)
-        pairs=reverse.get(g.id,())
-        best=pairs[0] if pairs else None
-        close=next(((v,p) for v,p in pairs if v>=threshold and p.label==g.label), None)
+        best,close=reverse.get(g.id,(None,None))
         if matched:
             kind,ref="wrong_class_matched",(matched[1],matched[0])
-        elif close:
+        elif close and close[0]>=threshold:
             kind,ref="assignment_conflict",close
         elif best and best[0]>=threshold:
             kind,ref="wrong_class_overlap",best
@@ -233,6 +268,46 @@ def _calc(truth,preds,edges,reverse,threshold,mode):
 
 def audit(payload: dict) -> dict:
     """Compare 1-8 prediction sets against one GT on two fixed-threshold match rules."""
+    return _audit(payload)
+
+
+def audit_selected_predictions(payload, rule, frames):
+    """Return the normal report plus at most 16 exact per-frame evidence rows."""
+    return _selected_predictions(payload, rule, frames)
+
+
+def _audit_explain_subset(payload, rule, frames):
+    """Private Explain result with capture only in requested runs and rule."""
+    return _selected_predictions(payload, rule, frames, subset=True)
+
+
+def _audit_explain_cli(payload, rule, frames, *, subset):
+    """Private CLI-only capture. Projected graphs never become public reports."""
+    return _selected_predictions(payload, rule, frames, subset=subset, project_images=True)
+
+
+def _selected_predictions(payload, rule, frames, *, subset=False, project_images=False):
+    if rule not in ("class_first", "class_agnostic"):
+        raise AuditInputError("unknown evidence match rule")
+    if not isinstance(frames, (tuple, list)) or not 1 <= len(frames) <= MAX_EVIDENCE_SELECTIONS:
+        raise AuditInputError(f"provide 1–{MAX_EVIDENCE_SELECTIONS} evidence frames")
+    targets = defaultdict(set)
+    for frame in frames:
+        if not isinstance(frame, (tuple, list)) or len(frame) != 3:
+            raise AuditInputError("evidence frame must contain run, image_id and prediction_id")
+        run, image, prediction = (_str(value, "evidence frame") for value in frame)
+        targets[run].add((image, prediction))
+    records = {}
+    return _audit(payload, (rule, targets, records),
+                  subset=(rule, targets) if subset else None, project_images=project_images), records
+
+
+def _audit_compare_subset(payload, rule, names):
+    """Private comparison result; validate all runs, match only requested ones."""
+    return _audit(payload, subset=(rule, frozenset(names)))
+
+
+def _audit(payload, selection=None, *, subset=None, project_images=False):
     raw=_obj(payload,"payload")
     images={}
     for i,row in enumerate(_rows(raw.get("images"),"images",2000)):
@@ -259,6 +334,8 @@ def audit(payload: dict) -> dict:
     if not runs:
         raise AuditInputError("runs: provide at least one prediction run")
     reports, names, remaining, total=[],set(),MAX_PAIRS,0
+    truth_counts=None
+    modes=(subset[0],) if subset is not None else ("class_first","class_agnostic")
     for i,row in enumerate(runs):
         key=f"runs[{i}]"
         r=_obj(row,key)
@@ -272,10 +349,47 @@ def audit(payload: dict) -> dict:
         if total>MAX_TOTAL_PREDICTIONS:
             raise AuditInputError(f"total prediction limit {MAX_TOTAL_PREDICTIONS} exceeded")
         preds=[p for p in _parse_boxes(items,fmt,images,key+".predictions",True) if p.score>=conf]
+        if subset is not None and name not in subset[1]:
+            # Same nominal work counted by _edges, after all rows have been
+            # parsed and confidence filtered and before the next run's checks.
+            if truth_counts is None:
+                truth_counts=Counter(g.image for g in truth)
+            n=sum(truth_counts.get(p.image,0) for p in preds)
+            if n>remaining:
+                raise AuditInputError(f"pair budget {MAX_PAIRS} exceeded across runs")
+            remaining-=n
+            continue
+        if (project_images and len(truth)*len(preds)>=25_000
+                and (requested_frames := selection[1].get(name))):
+            wanted={frame[0] for frame in requested_frames}
+            if not wanted.issuperset(images):
+                if truth_counts is None:
+                    truth_counts=Counter(g.image for g in truth)
+                skipped=sum(truth_counts.get(p.image,0) for p in preds if p.image not in wanted)
+                if skipped>=25_000:
+                    chosen=[p for p in preds if p.image in wanted]
+                    full=skipped+sum(truth_counts.get(p.image,0) for p in chosen)
+                    if full>remaining:
+                        raise AuditInputError(f"pair budget {MAX_PAIRS} exceeded across runs")
+                    remaining-=full
+                    chosen.sort(key=lambda p:(-p.score,p.image,p.id))
+                    local_truth=[g for g in truth if g.image in wanted]
+                    f,b,_=_edges(local_truth,chosen,full)
+                    # All eligible competitors in these images still take part.
+                    # Discard the local summary; only the capture is observable.
+                    _calc(local_truth,chosen,f,b,iou,selection[0],(name,requested_frames,selection[2]))
+                    continue
         preds.sort(key=lambda p:(-p.score,p.image,p.id))
         f,b,n=_edges(truth,preds,remaining)
         remaining-=n
-        rules={mode:_calc(truth,preds,f,b,iou,mode) for mode in ("class_first","class_agnostic")}
+        capture_rule, capture = None, None
+        if selection is not None and (targets := selection[1].get(name)):
+            capture_rule, capture = selection[0], (name, targets, selection[2])
+        rules={mode:_calc(truth,preds,f,b,iou,mode,capture if mode==capture_rule else None)
+               for mode in modes}
+        if subset is not None:
+            reports.append(dict(name=name,rules=rules))
+            continue
         delta={k:rules["class_first"]["counts"][k]-rules["class_agnostic"]["counts"][k] for k in ("tp","fp","fn")}
         reports.append(dict(name=name,predictions_total=len(items),predictions_kept=len(preds),rules=rules,
                             class_first_minus_class_agnostic=delta))
